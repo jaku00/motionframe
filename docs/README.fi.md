@@ -1,0 +1,30 @@
+# MotionFrame (suomeksi)
+
+**Liikkeestä heräävä kuvakehys vanhoille Android-tableteille, kuvat omasta [Immich](https://immich.app)-kirjastosta.**
+Etukamera huomaa, kun joku tulee huoneeseen, ja herättää näytön. Kun huone on ollut tyhjä hetken, näyttö sammuu.
+Ei Googlen palveluja, ei pilveä.
+
+Projekti tunnettiin aiemmin nimellä *Kuvakehys*. Sovelluksen sisäinen tunniste `fi.zukovits.kuvakehys` on säilytetty,
+jotta vanhat asennukset päivittyvät.
+
+## Ominaisuudet
+
+- Kuvat Immichin jakolinkistä ja paikallinen välimuisti
+- Ristihäivytys, Ken Burns -liike ja pystykuvat rinnakkain
+- Tänä päivänä vuosia sitten ja uusien kuvien painotus
+- Kuvan päivämäärä, paikka ja henkilöt sekä kello, sää ja kalenteri
+- Liiketunnistus etukameralla, valmiustila, automaattinen kirkkaus ja yöaikataulu
+- Kioskitila (device owner), iPadOS-tyyliset asetukset englanniksi ja suomeksi
+- Home Assistant -tapahtumat ja -ohjaus sekä selainetäohjaus
+- Päivitykset verkon yli [apkdock](https://github.com/jaku00/apkdock)-palvelimelta
+
+## Käyttöönotto lyhyesti
+
+1. Ota tabletista USB-virheenkorjaus käyttöön (Koontiversio 7 kertaa → Kehittäjäasetukset).
+2. Kopioi `scripts/windows` omaan kansioon, pura Platform-Tools sen alikansioon `platform-tools` ja lisää
+   `MotionFrame.apk` samaan kansioon.
+3. Palauta tehdasasetukset ja ohita tilit ja näytön lukitus käyttöönotossa (kioskitila vaatii laitteen ilman tilejä).
+4. Aja `01_diagnostics.bat`, `02_debloat.bat` ja `03_install.bat`.
+5. Avaa asetukset pitämällä sormea näytöllä ja anna Immich-jakolinkki. Kielen voi valita kohdassa *Järjestelmä → Kieli*.
+
+Tarkemmat ohjeet, asetukset, Home Assistant -esimerkki ja rakennusohjeet: [README.md](../README.md).

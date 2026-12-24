@@ -1,3 +1,5 @@
+# Packages removed by 02_debloat.bat on a Samsung Galaxy Tab S 10.5 LTE (SM-T805, Android 6.0.1).
+# One package per line, lines starting with # are skipped. Review before using on another device.
 com.android.bluetoothmidiservice
 com.android.bookmarkprovider
 com.android.calendar

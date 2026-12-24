@@ -12,14 +12,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Kuvan metatiedot (kuvauspäivä, paikka, henkilöt) sivutiedostosta <id>.json. */
+/** Photo metadata (capture date, place, people) from the side file <id>.json. */
 public final class Meta {
     public int year = 0, month = 0, day = 0;   // month 1..12
     public String city = "", country = "";
     public List<String> people = new ArrayList<>();
 
-    static final String[] MONTHS_GEN = {"tammikuuta", "helmikuuta", "maaliskuuta", "huhtikuuta", "toukokuuta", "kesäkuuta",
-            "heinäkuuta", "elokuuta", "syyskuuta", "lokakuuta", "marraskuuta", "joulukuuta"};
 
     private static final Map<String, Meta> cache = new HashMap<>();
 
@@ -67,7 +65,7 @@ public final class Meta {
 
     static String clean(String s) { return s == null || "null".equals(s) ? "" : s.trim(); }
 
-    /** Kirjoittaa sivutiedoston. */
+    /** Write the side file. */
     public static void write(File img, String date, String city, String country, List<String> people) {
         try {
             JSONObject o = new JSONObject();
@@ -85,7 +83,7 @@ public final class Meta {
 
     public boolean hasDate() { return year > 1900 && month > 0 && day > 0; }
 
-    /** Montako vuotta sitten tänä päivänä otettu, tai 0. */
+    /** How many years ago this photo was taken on this day, or 0. */
     public int yearsAgoToday() {
         if (!hasDate()) return 0;
         Calendar c = Calendar.getInstance();
@@ -96,10 +94,16 @@ public final class Meta {
         return 0;
     }
 
-    /** "12. kesäkuuta 2021 · Porvoo · Anna, Mikko" */
-    public String label() {
+    /** "June 12, 2021 · Porvoo · Anna, Mikko" in the configured language. */
+    public String label(android.content.Context c) {
         StringBuilder sb = new StringBuilder();
-        if (hasDate()) sb.append(day).append(". ").append(MONTHS_GEN[month - 1]).append(' ').append(year);
+        if (hasDate()) {
+            android.content.Context lc = L.ctx(c);
+            Calendar cal = Calendar.getInstance();
+            cal.set(year, month - 1, day);
+            sb.append(new java.text.SimpleDateFormat(lc.getString(R.string.fmt_photo_date),
+                    lc.getResources().getConfiguration().locale).format(cal.getTime()));
+        }
         String place = !city.isEmpty() ? city : country;
         if (!place.isEmpty()) { if (sb.length() > 0) sb.append("  ·  "); sb.append(place); }
         if (!people.isEmpty()) {

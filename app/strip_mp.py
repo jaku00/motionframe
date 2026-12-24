@@ -1,3 +1,4 @@
+"""Remove MethodParameters attributes from class files (build-tools 30 d8 cannot read the JDK 21 format)."""
 import struct, sys
 def strip(path):
     d = open(path,'rb').read(); p = 10

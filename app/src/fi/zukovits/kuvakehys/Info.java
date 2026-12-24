@@ -16,13 +16,16 @@ import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 
-/** Sää (Open-Meteo) ja kalenteri (iCal). Ajetaan palvelun verkkosäikeessä. */
+/** Weather (Open-Meteo) and calendar (iCal). Runs on the service's network thread. */
 public final class Info {
-    static final String TAG = "Kuvakehys";
+    static final String TAG = "MotionFrame";
 
     public static void refreshWeather(Context c) {
         Prefs p = new Prefs(c);
         if (!p.b("weather")) { State.weatherText = null; State.weatherDetail = null; return; }
+        if (p.s("lat").trim().isEmpty() || p.s("lon").trim().isEmpty()) {
+            State.weatherText = null; State.weatherError = L.s(c, R.string.wx_no_location); return;
+        }
         try {
             String url = String.format(Locale.US, "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
                     + "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1",
@@ -41,10 +44,10 @@ public final class Info {
             }
             State.weatherText = symbol(code, day) + "  " + deg(t);
             String place = p.s("placeName").trim();
-            State.weatherDetail = (place.isEmpty() ? "" : place + " · ") + describe(code) + range;
+            State.weatherDetail = (place.isEmpty() ? "" : place + " · ") + L.s(c, describe(code)) + range;
             State.weatherError = null;
         } catch (Exception e) {
-            Log.e(TAG, "sää: " + e);
+            Log.e(TAG, "weather: " + e);
             State.weatherError = e.toString();
         }
     }
@@ -61,31 +64,30 @@ public final class Info {
         return "☂";
     }
 
-    static String describe(int c) {
-        if (c == 0) return "Selkeää";
-        if (c == 1) return "Enimmäkseen selkeää";
-        if (c == 2) return "Puolipilvistä";
-        if (c == 3) return "Pilvistä";
-        if (c == 45 || c == 48) return "Sumua";
-        if (c >= 51 && c <= 57) return "Tihkusadetta";
-        if (c >= 61 && c <= 67) return "Sadetta";
-        if (c >= 71 && c <= 77) return "Lumisadetta";
-        if (c >= 80 && c <= 82) return "Sadekuuroja";
-        if (c == 85 || c == 86) return "Lumikuuroja";
-        if (c >= 95) return "Ukkosta";
-        return "";
+    static int describe(int c) {
+        if (c == 0) return R.string.wx_clear;
+        if (c == 1) return R.string.wx_mainly_clear;
+        if (c == 2) return R.string.wx_partly;
+        if (c == 3) return R.string.wx_cloudy;
+        if (c == 45 || c == 48) return R.string.wx_fog;
+        if (c >= 51 && c <= 57) return R.string.wx_drizzle;
+        if (c >= 61 && c <= 67) return R.string.wx_rain;
+        if (c >= 71 && c <= 77) return R.string.wx_snow;
+        if (c >= 80 && c <= 82) return R.string.wx_showers;
+        if (c == 85 || c == 86) return R.string.wx_snow_showers;
+        if (c >= 95) return R.string.wx_thunder;
+        return R.string.wx_cloudy;
     }
 
-    // ---------------- Kalenteri ----------------
+    // ---------------- Calendar ----------------
 
-    static final String[] WD = {"su", "ma", "ti", "ke", "to", "pe", "la"};
 
     static final class Ev { long start; boolean allDay; String title; }
 
     public static void refreshCalendar(Context c) {
         Prefs p = new Prefs(c);
         String url = p.s("calendarUrl").trim();
-        if (url.isEmpty()) { State.events = new ArrayList<>(); State.calendarStatus = "ei asetettu"; return; }
+        if (url.isEmpty()) { State.events = new ArrayList<>(); State.calendarStatus = L.s(c, R.string.cal_not_set); return; }
         if (url.startsWith("webcal://")) url = "https://" + url.substring(9);
         try {
             String ics = Net.getString(url);
@@ -100,25 +102,27 @@ public final class Info {
             Collections.sort(up, new Comparator<Ev>() { public int compare(Ev a, Ev b) { return Long.compare(a.start, b.start); } });
             List<String> lines = new ArrayList<>();
             Calendar ec = Calendar.getInstance();
+            Context lc = L.ctx(c);
+            Locale loc = lc.getResources().getConfiguration().locale;
             for (int i = 0; i < up.size() && i < 4; i++) {
                 Ev e = up.get(i);
                 ec.setTimeInMillis(e.start);
                 String day;
                 long dd = (e.start - today.getTimeInMillis()) / 86400000L;
-                if (dd == 0) day = "Tänään"; else if (dd == 1) day = "Huomenna";
-                else day = WD[ec.get(Calendar.DAY_OF_WEEK) - 1] + " " + ec.get(Calendar.DAY_OF_MONTH) + "." + (ec.get(Calendar.MONTH) + 1) + ".";
-                String time = e.allDay ? "" : String.format(Locale.US, " %d.%02d", ec.get(Calendar.HOUR_OF_DAY), ec.get(Calendar.MINUTE));
+                if (dd == 0) day = lc.getString(R.string.cal_today); else if (dd == 1) day = lc.getString(R.string.cal_tomorrow);
+                else day = new SimpleDateFormat(lc.getString(R.string.fmt_cal_day), loc).format(new Date(e.start));
+                String time = e.allDay ? "" : " " + new SimpleDateFormat(lc.getString(R.string.fmt_time), loc).format(new Date(e.start));
                 lines.add(day + time + "   " + e.title);
             }
             State.events = lines;
-            State.calendarStatus = evs.size() + " tapahtumaa, tulevia " + up.size();
+            State.calendarStatus = L.s(c, R.string.cal_status, evs.size(), up.size());
         } catch (Exception e) {
-            Log.e(TAG, "kalenteri: " + e);
-            State.calendarStatus = "virhe: " + e.getMessage();
+            Log.e(TAG, "calendar: " + e);
+            State.calendarStatus = L.s(c, R.string.cal_error, e.getMessage());
         }
     }
 
-    /** Kevyt iCal-jäsennin (VEVENT: DTSTART + SUMMARY). Toistuvia tapahtumia ei laajenneta. */
+    /** Lightweight iCal parser (VEVENT: DTSTART + SUMMARY). Recurring events are not expanded. */
     static List<Ev> parse(String ics) {
         List<Ev> out = new ArrayList<>();
         String unfolded = ics.replace("\r\n ", "").replace("\r\n\t", "").replace("\n ", "").replace("\n\t", "");

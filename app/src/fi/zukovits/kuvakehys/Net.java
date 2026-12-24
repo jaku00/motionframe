@@ -25,11 +25,11 @@ import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 
 /**
- * HTTP-apurit. HTTPS:lle käytetään järjestelmän juurivarmenteiden lisäksi sovelluksen mukana tulevaa
- * Mozillan juurivarmennelistaa, koska Android 6 ei tunne uusia juuria (esim. Let's Encrypt ISRG Root X1).
+ * HTTP helpers. For HTTPS, the bundled Mozilla root list is trusted in addition to the system roots, because
+ * Android 6 does not know newer roots (e.g. Let's Encrypt ISRG Root X1).
  */
 public final class Net {
-    static final String TAG = "Kuvakehys";
+    static final String TAG = "MotionFrame";
     private static SSLSocketFactory factory;
 
     public static synchronized void init(Context c) {
@@ -40,7 +40,7 @@ public final class Net {
             CertificateFactory cf = CertificateFactory.getInstance("X.509");
             InputStream in = c.getAssets().open("cacert.pem");
             String pem = new String(readAll(in), "US-ASCII");
-            // Android 6 ei jäsennä PEM-tiedostoa, jossa on kommentteja: puretaan lohkot itse
+            // Android 6 cannot parse a PEM file with comments: split the blocks ourselves
             int n = 0, pos = 0;
             while (true) {
                 int b = pem.indexOf("-----BEGIN CERTIFICATE-----", pos);
@@ -71,9 +71,9 @@ public final class Net {
             SSLContext ctx = SSLContext.getInstance("TLS");
             ctx.init(null, new TrustManager[]{both}, null);
             factory = ctx.getSocketFactory();
-            Log.i(TAG, "juurivarmenteita ladattu " + n);
+            Log.i(TAG, "root certificates loaded: " + n);
         } catch (Exception e) {
-            Log.e(TAG, "varmenteiden lataus", e);
+            Log.e(TAG, "loading certificates", e);
             State.certCount = -1;
         }
     }
@@ -88,7 +88,7 @@ public final class Net {
         if (h instanceof HttpsURLConnection && factory != null) ((HttpsURLConnection) h).setSSLSocketFactory(factory);
         h.setConnectTimeout(15000);
         h.setReadTimeout(readTimeoutMs);
-        h.setRequestProperty("User-Agent", "Kuvakehys/2.0 (Android)");
+        h.setRequestProperty("User-Agent", "MotionFrame (Android)");
         h.setInstanceFollowRedirects(true);
         return h;
     }

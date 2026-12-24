@@ -1,230 +1,256 @@
-# Kuvakehys
+# MotionFrame
 
-**Motion-activated photo frame for old Android tablets, powered by your self-hosted [Immich](https://immich.app) library.**
-Built for a Samsung Galaxy Tab S 10.5 (SM-T805, Android 6.0.1), no Google services, no cloud, no Gradle.
-*Documentation below is in Finnish. License: MIT.*
+**A motion-activated photo frame for old Android tablets, powered by your self-hosted [Immich](https://immich.app) library.**
+The front camera notices when someone walks into the room and wakes the screen; when the room has been empty for a
+while, the screen goes to sleep. No Google services, no cloud, no Gradle.
 
----
+*Suomeksi: [docs/README.fi.md](docs/README.fi.md)*
 
-Kuvakehys tekee vanhasta tabletista digitaalisen kuvakehyksen. Kuvat tulevat Immichin jakolinkistä. Etukamera
-tunnistaa liikkeen: kun joku tulee huoneeseen, näyttö herää, ja kun liikettä ei ole ollut hetkeen, näyttö sammuu.
+Built and tested on a Samsung Galaxy Tab S 10.5 (SM-T805, Android 6.0.1). It should run on other Android 6+ devices
+with a camera.
 
-## Ominaisuudet
+## Features
 
-**Kuvat**
-- Kuvat Immichin jakolinkistä (`/share/...` tai `/s/...`), ei API-avainta
-- Toimii vanhan `assets`-listan, albumirajapinnan ja uudemman timeline-rajapinnan kanssa
-- Paikallinen välimuisti: kuvat näkyvät, vaikka palvelin ei vastaisi
-- Uudet kuvat tulevat automaattisesti mukaan, poistetut poistuvat
+**Photos**
+- Photos from an Immich share link (`/share/...` or `/s/...`), no API key needed
+- Works with the old `assets` list, the album API and the newer timeline API
+- Local cache: photos keep showing when the server is down
+- New photos in the share appear automatically, removed ones disappear
 
-**Esitys**
-- Ristihäivytys ja **Ken Burns** -liike
-- **Pystykuvat rinnakkain** vaakanäytöllä
-- **Tänä päivänä X vuotta sitten**: saman päivän kuvat aiemmilta vuosilta painottuvat ja saavat merkin
-- **Uusien kuvien painotus**: juuri jakoon lisätyt kuvat näkyvät useammin
-- Kuvan tiedot: päivämäärä, paikka ja henkilöt (Immichin metatiedoista)
-- Kello, päivämäärä, **sää** (Open-Meteo) ja **kalenteri** (iCal) lasipaneelissa
+**Slideshow**
+- Cross-fade and **Ken Burns** motion
+- **Portrait pairs:** two portrait photos side by side on a landscape screen
+- **On this day:** photos taken on this day in earlier years are favored and get a badge
+- **Favor new photos:** photos just added to the share are shown more often
+- Photo details: date, place and people (from Immich metadata)
+- Clock, date, **weather** (Open-Meteo) and **calendar** (iCal) on a glass panel
 
-**Liike ja näyttö**
-- Liiketunnistus etukameralla myös näytön ollessa pimeänä (kirkkausnormalisoitu ruuduerotus, ei reagoi pelkkään valon muutokseen)
-- Valmiustila säädettävän ajan jälkeen, jokainen liike nollaa ajastimen
-- **Automaattinen kirkkaus** valoisuusanturilla
-- **Yöaikataulu**: yöllä liike ei herätä näyttöä
+**Motion and screen**
+- Motion detection with the front camera, also while the screen is off (brightness-normalized frame difference,
+  so light changes alone do not trigger it)
+- Standby after a configurable time; every motion restarts the timer
+- **Automatic brightness** from the light sensor
+- **Night schedule:** at night motion does not wake the screen
 
-**Ohjaus**
-- **Kioskitila** (device owner): ei lukitusnäyttöä eikä tilariviä, sovellus on kotinäkymä ja käynnistyy itsestään
-- iPadOS 26 -henkinen **asetusvalikko** (pidä sormea kuvan päällä hetken)
-- **Home Assistant**: webhook-tapahtumat ja HTTP-ohjausrajapinta
-- **Selainetäohjaus** kotiverkossa
+**Control**
+- **Kiosk mode** (device owner): no lock screen, no status bar, the app is the home screen and starts at boot
+- iPadOS-style **settings** (hold a finger on the photo), in English and Finnish
+- **Home Assistant:** webhook events and an HTTP control API
+- **Web remote** on the local network
+- **Updates over the network** from an [apkdock](https://github.com/jaku00/apkdock) server
 
-## Laitteisto ja vaatimukset
+## Requirements
 
 | | |
 |---|---|
-| Tabletti | Testattu: Samsung SM-T805 (Android 6.0.1, API 23). Toimii todennäköisesti muillakin Android 6+ -laitteilla, joissa on kamera. |
-| Virta | Tabletti kannattaa pitää jatkuvasti laturissa, koska kamera on koko ajan päällä. |
-| Immich | Jakolinkki albumiin, ilman salasanaa. Android 6 ei luota uusiin Let's Encrypt -juuriin; sovellus tuo omat juurivarmenteensa, mutta paikallinen `http://` on varmin. |
-| Tietokone | Windows ja [SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) (adb) asennusta varten |
+| Tablet | Android 6.0+ with a camera. The device should stay on a charger, because the camera is always on. |
+| Immich | A share link to an album, without a password. Android 6 does not trust newer Let's Encrypt roots; MotionFrame bundles its own root certificates, but a local `http://` address is the most reliable. |
+| Computer | Windows with [SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) (adb) for the first installation |
 
-## Pika-aloitus
+## Quick start
 
-1. **Tablettiin USB-virheenkorjaus:** Asetukset → Tietoja laitteesta → napauta *Koontiversio* 7 kertaa → Kehittäjäasetukset → *USB-virheenkorjaus*.
-2. **Kansio:** kopioi `scripts/windows` esim. kansioon `C:\SM-T805` ja pura Platform-Tools alikansioon `platform-tools`.
-3. **Tehdasasetusten palautus** (suositus): device owner -tila vaatii, ettei laitteella ole tilejä. Käyttöönotossa yhdistä Wi-Fi, mutta ohita Google- ja Samsung-tilit ja näytön lukitus.
-4. Aja järjestyksessä:
+1. **USB debugging on the tablet:** Settings → About device → tap *Build number* 7 times → Developer options → *USB debugging*.
+2. **Folder:** copy `scripts/windows` to a folder of your choice and unpack Platform-Tools into its `platform-tools` subfolder.
+   Put `MotionFrame.apk` (from [Releases](../../releases)) in the same folder.
+3. **Factory reset** (recommended): device owner mode requires a device without accounts. During setup connect to
+   Wi-Fi, but skip the Google and Samsung accounts and the screen lock.
+4. Run in order:
 
-| Skripti | Tehtävä |
+| Script | What it does |
 |---|---|
-| `01_diagnostiikka.bat` | Laitteen tiedot, tilit ja sovelluslista lokiin |
-| `02_puhdistus.bat` | Poistaa bloatwaren (`poistettavat.txt`), säätää animaatiot ja käynnistää uudelleen |
-| `03_asennus.bat` | Asentaa sovelluksen, antaa oikeudet ja asettaa device owneriksi |
-| `04_paivitys.bat` | Päivittää sovelluksen uuteen versioon |
-| `05_naytto.bat` | Kuvakaappaus ja loki |
-| `06_testi.bat` | Päivitys + kuvakaappaukset asetusvalikosta |
+| `01_diagnostics.bat` | Device info, accounts and package list into `logs\` (changes nothing) |
+| `02_debloat.bat` | Removes the packages in `debloat-sm-t805.txt`, tunes animations, reboots |
+| `03_install.bat` | Installs the APK, grants permissions and makes the app device owner |
+| `04_update.bat` | Updates over USB |
+| `05_screenshot.bat` | Screenshot and log |
+| `06_test.bat` | Update + screenshots of the settings |
 
-Lokit tallentuvat kansioon `logs`.
+> `02_debloat.bat` removes apps for the user only (`pm uninstall -k --user 0`); the system partition is not touched,
+> and a factory reset brings everything back. The list is made for the SM-T805: review it before using it elsewhere.
 
-> **Huom:** `02_puhdistus.bat` poistaa sovellukset käyttäjältä (`pm uninstall --user 0`). Järjestelmäosioon ei kosketa:
-> tehdasasetusten palautus tuo kaiken takaisin. Lista on Samsung SM-T805:lle; tarkista se ennen käyttöä muilla laitteilla.
+After the first installation, open the settings (hold a finger on the screen) and enter the Immich share link.
 
-## Asetukset
+## Settings
 
-Asetusvalikko aukeaa, kun pitää sormea kuvan päällä hetken. Lyhyt napautus vaihtaa seuraavaan kuvaan.
-
-| Osio | Asetukset |
+| Section | Settings |
 |---|---|
-| Esitys | Kuvan näyttöaika, satunnainen järjestys, Ken Burns, pystykuvat rinnakkain |
-| Kuvat & Immich | Jakolinkki, päivitysväli, tänä päivänä -painotus, uusien kuvien painotus |
-| Tiedot näytöllä | Kello, kuvan tiedot, sää ja sijainti, iCal-kalenteri |
-| Liiketunnistus | Herkkyys (reaaliaikainen liikemittari), kamera, valmiustilan viive |
-| Näyttö & yö | Automaattinen kirkkaus, yöaikataulu |
-| Kotiautomaatio | Home Assistant -webhook, selainetäohjaus ja portti |
-| Järjestelmä | Laitehallinnan tila, IP-osoite, Wi-Fi, Android-asetukset |
+| Slideshow | Photo duration, shuffle, Ken Burns, portrait pairs |
+| Photos & Immich | Share link, refresh interval, on this day, favor new photos |
+| On screen | Clock, photo details, weather and location, iCal calendar |
+| Motion detection | Sensitivity (with a live motion meter), camera, standby delay |
+| Display & night | Automatic brightness, night schedule |
+| Home automation | Home Assistant webhook, web remote and port |
+| Updates | apkdock address, device name, check interval, installed and available version, install |
+| System | Language (device / English / Suomi), device management, IP address, Wi-Fi, Android settings |
 
-### Omat oletusasetukset käännösvaiheessa
+### Personal defaults at build time
 
-Henkilökohtaiset oletukset (esim. Immich-jakolinkki) voi leipoa APK:hon tiedostolla `app/assets/local.properties`,
-joka **ei ole gitissä**:
+A locally built APK can carry your own defaults in `app/assets/local.properties` (**not in git**); they are stored
+as settings on the first start, so later CI-built updates keep them:
 
 ```properties
-shareUrl=http://192.168.1.10:2283/share/JAKOAVAIN
+shareUrl=http://192.168.1.10:2283/share/SHARE-KEY
 placeName=Helsinki
 lat=60.1699
 lon=24.9384
-calendarUrl=
-haWebhook=
 ```
 
-Malli: `app/assets/local.properties.example`.
+Template: [`app/assets/local.properties.example`](app/assets/local.properties.example).
+
+## Updates over the network
+
+1. **GitHub Actions** builds a signed APK on demand (*Actions → Release APK → Run workflow*, version e.g. `2.2.1`)
+   and publishes it as a release.
+2. **[apkdock](https://github.com/jaku00/apkdock)** (a small Docker container, e.g. on a Synology NAS) follows the
+   releases of this repository.
+3. **The tablet** checks apkdock at a configurable interval (default 6 h). *Settings → Updates* shows the available
+   version and its changes; **Install update** installs it with kiosk privileges, without confirmation dialogs.
+
+Actions needs two repository secrets (*Settings → Secrets and variables → Actions*):
+
+| Secret | Value |
+|---|---|
+| `KEYSTORE_BASE64` | The signing key, base64. PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("motionframe.keystore")) \| Set-Clipboard` |
+| `KEYSTORE_PASSWORD` | The key password |
+
+The version `X.Y.Z` becomes the internal version code `X·10000 + Y·100 + Z`; an update must be higher than the
+installed version.
 
 ## Home Assistant
 
-Kuvakehys lähettää tapahtumat webhookiin ja ottaa vastaan ohjauskomentoja HTTP:llä (oletusportti `8080`).
+MotionFrame sends events to a webhook and accepts commands over HTTP (default port `8080`).
 
-**Tapahtumat** (POST JSON webhookiin): `motion` (enintään 30 s välein), `screen_on`, `screen_off`
+**Events** (JSON POST to the webhook): `motion` (at most every 30 s), `screen_on`, `screen_off`
 
 ```json
-{"event": "motion", "device": "Kuvakehys", "images": 128}
+{"event": "motion", "device": "Living room", "images": 128}
 ```
 
-**Ohjausrajapinta:**
+**Control API:**
 
-| Polku | Toiminto |
+| Path | Action |
 |---|---|
-| `/api/status` | Tila JSON-muodossa (näyttö, viimeisin liike, liikearvo, kuvamäärä) |
-| `/api/wake` | Herättää näytön |
-| `/api/sleep` | Valmiustilaan |
-| `/api/next` | Seuraava kuva |
-| `/api/sync` | Päivittää kuvat Immichista |
+| `/api/status` | Status as JSON (screen, last motion, motion score, photo count) |
+| `/api/wake` | Wake the screen |
+| `/api/sleep` | Standby |
+| `/api/next` | Next photo |
+| `/api/sync` | Refresh photos from Immich |
 
-Esimerkki: tabletti liiketunnistimena ja näytön herätys ovikellosta.
+Example: use the tablet as a motion sensor and wake it with the doorbell.
 
 ```yaml
 # configuration.yaml
 rest_command:
-  kuvakehys_wake:
-    url: http://TABLETIN-IP:8080/api/wake
+  motionframe_wake:
+    url: http://TABLET-IP:8080/api/wake
     method: post
 
 automation:
-  - alias: Kuvakehys - liike olohuoneessa
+  - alias: MotionFrame - motion in the living room
     trigger:
       - platform: webhook
-        webhook_id: kuvakehys
+        webhook_id: motionframe
         allowed_methods: [POST]
         local_only: true
     condition: "{{ trigger.json.event == 'motion' }}"
     action:
       - service: input_datetime.set_datetime
-        target: { entity_id: input_datetime.olohuone_viimeisin_liike }
+        target: { entity_id: input_datetime.living_room_last_motion }
         data: { timestamp: "{{ now().timestamp() }}" }
 
-  - alias: Kuvakehys - herätä ovikellosta
+  - alias: MotionFrame - wake on doorbell
     trigger:
       - platform: state
-        entity_id: binary_sensor.ovikello
+        entity_id: binary_sensor.doorbell
         to: "on"
     action:
-      - service: rest_command.kuvakehys_wake
+      - service: rest_command.motionframe_wake
 ```
 
-Webhook-osoite tabletin asetuksiin: `http://HOMEASSISTANT:8123/api/webhook/kuvakehys`
+Webhook address for the tablet settings: `http://HOMEASSISTANT:8123/api/webhook/motionframe`
 
-## Selainetäohjaus
+## Web remote
 
-Kun *Selainetäohjaus* on päällä, osoitteessa `http://TABLETIN-IP:8080/` on asetussivu, jolla voi muuttaa kaikkia
-asetuksia ja herättää tai nukuttaa näytön. Sivulla ei ole salasanaa: käytä sitä vain luotetussa kotiverkossa.
+With *Web remote* on, `http://TABLET-IP:8080/` shows a settings page (in the browser's language) where every setting
+can be changed and the screen woken or put to sleep. The page has no password: use it on a trusted network only.
 
-## Rakentaminen
+## Building
 
-Projekti ei käytä Gradlea eikä AndroidX:ää: koko sovellus on Android-frameworkin päällä, joten käännös vaatii vain:
+No Gradle and no AndroidX: the app uses the Android framework only, so a build needs just
 
-- JDK 17 tai uudempi
+- JDK 17 or newer
 - Android build-tools **30.0.3** (Linux): `build-tools_r30.0.3-linux.zip`
 - Android platform **23**: `platform-23_r03.zip` (`android.jar`)
 
 ```bash
 cd app
-./build.sh /polku/build-tools/android-11 /polku/platforms/android-6.0/android.jar
-# -> app/build/Kuvakehys.apk
+./build.sh /path/to/build-tools/android-11 /path/to/platforms/android-6.0/android.jar
+# -> app/build/MotionFrame.apk
 ```
 
-`build.sh` kääntää resurssit (aapt2), Javan (`--release 8`), poistaa `MethodParameters`-attribuutit (vanha d8 ei
-tunne JDK 21:n muotoa, ks. `strip_mp.py`), tekee dex-tiedoston (d8) ja allekirjoittaa APK:n (apksigner).
+`build.sh` compiles resources (aapt2) and Java (`--release 8`), strips `MethodParameters` attributes (the old d8 does
+not understand the JDK 21 format, see `strip_mp.py`), dexes (d8) and signs (apksigner).
 
-> **Säilytä allekirjoitusavain** `app/kuvakehys.keystore`. Se luodaan ensimmäisellä käännöksellä, eikä se ole gitissä.
-> Päivitys on allekirjoitettava samalla avaimella. Muuten sovellus on poistettava, ja device owner -tilan saa takaisin
-> vain tehdasasetusten palautuksella.
+> **Keep the signing key** (`app/motionframe.keystore`, created on the first build, not in git). Updates must be
+> signed with the same key; otherwise the app has to be uninstalled and device owner mode only comes back with a
+> factory reset.
 
-## Muutosten julkaisu
+The Java package and application id stay `fi.zukovits.kuvakehys` (the project's original Finnish name): changing the
+application id would make Android treat it as a different app.
 
-`julkaise.bat` (Windows) hakee ensin uusimmat muutokset GitHubista ja näyttää muuttuneet tiedostot. Sen jälkeen se kysyy
-kuvauksen, tekee commitin ja pushaa. Skripti keskeytyy, jos muutoksissa on allekirjoitusavain tai `local.properties`.
-
-## Rakenne
+## Code layout
 
 ```
 app/src/fi/zukovits/kuvakehys/
-  SlideshowActivity   esitys, Ken Burns, pystykuvaparit, lasipaneelit, valoanturi
-  MotionService       etupalvelu: kamera, liiketunnistus, herätys/valmiustila, yöaikataulu, HA-webhook
-  ImmichSync          jakolinkin kuvat ja metatiedot välimuistiin
-  Playlist            painotettu esitysjärjestys (tänä päivänä, uudet kuvat)
-  Meta                kuvan metatiedot (<id>.json)
-  Info                sää (Open-Meteo) ja kalenteri (iCal)
-  WebServer           HTTP-rajapinta ja selainetäohjaus
-  SettingsActivity    iOS 26 -tyylinen asetusvalikko
-  IosViews            kytkin, liukusäädin ja liikemittari
-  Prefs               asetusskeema (sama skeema tabletille ja selaimelle)
-  Net                 HTTP ja Mozillan juurivarmenteet Android 6:lle
+  SlideshowActivity   slideshow, Ken Burns, portrait pairs, glass panels, light sensor
+  MotionService       foreground service: camera, motion detection, wake/standby, night schedule, HA webhook
+  ImmichSync          share link photos and metadata into the cache
+  Playlist            weighted order (on this day, new photos)
+  Meta                photo metadata (<id>.json)
+  Info                weather (Open-Meteo) and calendar (iCal)
+  Updater             updates from apkdock (PackageInstaller)
+  WebServer           HTTP API and web remote
+  SettingsActivity    iPadOS-style settings
+  IosViews            switch, slider, motion meter and icons
+  Prefs               settings schema (shared by the device and the web page)
+  L                   language selection
+  Net                 HTTP and the bundled Mozilla root certificates for Android 6
+app/res/values/strings.xml       English texts
+app/res/values-fi/strings.xml    Finnish texts
 ```
 
-### Liiketunnistus lyhyesti
+### Motion detection in short
 
-Kamerakuva (pienin tuettu esikatselukoko) luetaan noin kolme kertaa sekunnissa. Y-kanava pienennetään 32×24-ruudukoksi
-ja normalisoidaan keskikirkkauteen, jolloin automaattivalotus tai näytön oma valo eivät laukaise tunnistusta.
-Liikkeeksi lasketaan, kun riittävän moni ruutu muuttuu kahdessa peräkkäisessä mittauksessa. Kuvanvaihdon ja heräämisen
-jälkeiset 2,5 sekuntia ohitetaan.
+A camera preview frame (the smallest supported size) is read about three times per second. The Y channel is reduced
+to a 32×24 grid and normalized against the mean brightness, so auto exposure or the screen's own light do not
+trigger it. Motion is reported when enough cells change in two consecutive measurements. The 2.5 seconds after a photo
+change or wake-up are ignored.
 
-## Vianetsintä
+## Translations
 
-| Oire | Syy ja korjaus |
+Add `app/res/values-<language>/strings.xml` with the texts of `app/res/values/strings.xml` translated, and add the
+language to the `language` choice in `Prefs.java`. Pull requests are welcome.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
 |---|---|
-| *Ei kuvia vielä* | Katso näytön Immich-rivi. `Network is unreachable` = Wi-Fi puuttuu. `0 kuvaa` = jako on tyhjä tai jakolinkki on väärä. |
-| Näyttö ei sammu | Laitehallinta ei ole aktiivinen: tarkista *Järjestelmä*-osio. Ilman sitä näyttö sammuu vain järjestelmän aikakatkaisulla. |
-| Näyttö herää itsestään | Laske herkkyyttä ja katso *Liike nyt* -mittaria tyhjässä huoneessa. |
-| Device owner epäonnistuu | Laitteella on tilejä. Poista ne tai palauta tehdasasetukset ennen `03_asennus.bat`:ia. |
-| Sää ei näy | HTTPS-yhteys estetty tai sijainti väärä. Katso loki: `05_naytto.bat` → `logs/05_loki.txt`. |
+| *No photos yet* | Read the Immich line on the screen. `Network is unreachable` = no Wi-Fi. `0 photos` = the share is empty or the link is wrong. |
+| The screen does not turn off | Device management is not active: check *System*. Without it the screen only turns off by the system timeout. |
+| The screen wakes by itself | Lower the sensitivity and watch the *Motion now* meter in an empty room. |
+| Device owner fails | The device has accounts. Remove them or factory reset before `03_install.bat`. |
+| No weather | Set the latitude and longitude, or check the log: `05_screenshot.bat` → `logs\05_log.txt`. |
 
-## Kiitokset ja inspiraatio
+## Credits and inspiration
 
-- [Immich](https://immich.app): itse ylläpidetty kuvakirjasto
-- [ImmichFrame](https://github.com/immichFrame/ImmichFrame) ja [Immich Kiosk](https://github.com/damongolding/immich-kiosk): ideoita pystykuvapareihin, Ken Burnsiin, yötilaan ja säähän
-- [Open-Meteo](https://open-meteo.com): avoin sääpalvelu
-- Juurivarmenteet: Mozillan CA-lista ([certifi](https://github.com/certifi/python-certifi), MPL 2.0)
+- [Immich](https://immich.app), the self-hosted photo library
+- [ImmichFrame](https://github.com/immichFrame/ImmichFrame) and [Immich Kiosk](https://github.com/damongolding/immich-kiosk): ideas for portrait pairs, Ken Burns, night mode and weather
+- [Open-Meteo](https://open-meteo.com), open weather data
+- Root certificates: Mozilla's CA list via [certifi](https://github.com/certifi/python-certifi) (MPL 2.0)
 
-Projekti ei liity Immichiin.
+MotionFrame is not affiliated with Immich.
 
-## Lisenssi
+## License
 
 [MIT](LICENSE) © 2026 Janek Zukovits.
-Poikkeus: `app/assets/cacert.pem` (Mozillan juurivarmennelista) on lisensoitu [MPL 2.0](https://mozilla.org/MPL/2.0/) -lisenssillä.
+Exception: `app/assets/cacert.pem` (Mozilla's root certificate list) is licensed under [MPL 2.0](https://mozilla.org/MPL/2.0/).

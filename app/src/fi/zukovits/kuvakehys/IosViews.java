@@ -10,12 +10,12 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
 
-/** iOS-tyyliset ohjaimet piirrettynä itse (Android 6:lla ei ole näitä valmiina). */
+/** iOS-style controls drawn by hand (Android 6 has none of these built in). */
 public final class IosViews {
 
     public interface OnChange<T> { void changed(T value); }
 
-    /** iOS-kytkin 51×31. */
+    /** iOS switch, 51×31. */
     public static class Switch extends View {
         private boolean on;
         private float pos;                    // 0..1
@@ -27,7 +27,7 @@ public final class IosViews {
             super(c);
             this.on = on;
             pos = on ? 1 : 0;
-            setLayerType(LAYER_TYPE_SOFTWARE, null);  // varjoa varten
+            setLayerType(LAYER_TYPE_SOFTWARE, null);  // for the shadow
             knob.setColor(Color.WHITE);
             knob.setShadowLayer(Ui.dp(c, 2.5f), 0, Ui.dp(c, 1.5f), 0x30000000);
             setOnClickListener(new OnClickListener() { public void onClick(View v) { set(!Switch.this.on, true); } });
@@ -65,7 +65,7 @@ public final class IosViews {
         }
     }
 
-    /** iOS-liukusäädin kokonaisluvuille. */
+    /** iOS slider for integers. */
     public static class Slider extends View {
         private final int min, max;
         private int value;
@@ -106,7 +106,7 @@ public final class IosViews {
         }
     }
 
-    /** Liikemittari: palkki ja rajaviiva. */
+    /** Motion meter: bar and threshold line. */
     public static class Meter extends View {
         private float value, limit;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -118,7 +118,7 @@ public final class IosViews {
         @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), Ui.dp(getContext(), 10)); }
 
         @Override protected void onDraw(Canvas c) {
-            float full = 20f;   // 20 % ruuduista = täysi palkki
+            float full = 20f;   // 20 % of cells = full bar
             float rr = getHeight() / 2f;
             p.setColor(0x26787880);
             c.drawRoundRect(new RectF(0, 0, getWidth(), getHeight()), rr, rr, p);
@@ -131,7 +131,7 @@ public final class IosViews {
         }
     }
 
-    /** Asetuskuvake: värillinen pyöristetty neliö ja valkoinen vektorisymboli (iOS-tyyli). */
+    /** Settings icon: colored rounded square with a white vector symbol (iOS style). */
     public static class Icon extends View {
         private final String kind;
         private int bg;
@@ -151,15 +151,15 @@ public final class IosViews {
             float w = getWidth(), h = getHeight(), s = Math.min(w, h);
             back.setColor(bg);
             c.drawRoundRect(new RectF(0, 0, w, h), s * 0.24f, s * 0.24f, back);
-            float cx = w / 2, cy = h / 2, u = s / 30f;   // 30 yksikön ruudukko
+            float cx = w / 2, cy = h / 2, u = s / 30f;   // 30-unit grid
             stroke.setStrokeWidth(2.2f * u);
             android.graphics.Path p = new android.graphics.Path();
             switch (kind) {
-                case "general":   // toisto
+                case "general":   // play
                     p.moveTo(cx - 5 * u, cy - 8 * u); p.lineTo(cx + 8 * u, cy); p.lineTo(cx - 5 * u, cy + 8 * u); p.close();
                     stroke.setStrokeWidth(1.6f * u); c.drawPath(p, fill); c.drawPath(p, stroke);
                     break;
-                case "immich": {  // kuva: kehys, aurinko ja vuori
+                case "immich": {  // photo: frame, sun and mountain
                     stroke.setStrokeWidth(1.9f * u);
                     c.drawRoundRect(new RectF(cx - 9 * u, cy - 7 * u, cx + 9 * u, cy + 7 * u), 2.5f * u, 2.5f * u, stroke);
                     c.drawCircle(cx + 4 * u, cy - 2.5f * u, 1.8f * u, fill);
@@ -168,12 +168,12 @@ public final class IosViews {
                     c.drawPath(p, fill);
                     break;
                 }
-                case "info":      // kello
+                case "info":      // clock
                     c.drawCircle(cx, cy, 8.5f * u, stroke);
                     c.drawLine(cx, cy, cx, cy - 5.5f * u, stroke);
                     c.drawLine(cx, cy, cx + 4 * u, cy + 2 * u, stroke);
                     break;
-                case "motion":    // kaksi aaltoa ja piste
+                case "motion":    // two waves and a dot
                     c.drawCircle(cx, cy, 2.2f * u, fill);
                     stroke.setStrokeWidth(1.9f * u);
                     for (int i = 0; i < 2; i++) {
@@ -183,7 +183,7 @@ public final class IosViews {
                         c.drawArc(o, 130, 100, false, stroke);
                     }
                     break;
-                case "display": { // kuunsirppi
+                case "display": { // crescent moon
                     android.graphics.Path a = new android.graphics.Path(), b = new android.graphics.Path();
                     a.addCircle(cx - 1 * u, cy, 8.5f * u, android.graphics.Path.Direction.CW);
                     b.addCircle(cx + 4 * u, cy - 3.5f * u, 7.5f * u, android.graphics.Path.Direction.CW);
@@ -191,14 +191,22 @@ public final class IosViews {
                     c.drawPath(a, fill);
                     break;
                 }
-                case "home":      // talo
+                case "home":      // house
                     p.moveTo(cx, cy - 9 * u); p.lineTo(cx + 9.5f * u, cy - 1 * u); p.lineTo(cx + 7 * u, cy - 1 * u);
                     p.lineTo(cx + 7 * u, cy + 8 * u); p.lineTo(cx + 2.2f * u, cy + 8 * u); p.lineTo(cx + 2.2f * u, cy + 2.5f * u);
                     p.lineTo(cx - 2.2f * u, cy + 2.5f * u); p.lineTo(cx - 2.2f * u, cy + 8 * u); p.lineTo(cx - 7 * u, cy + 8 * u);
                     p.lineTo(cx - 7 * u, cy - 1 * u); p.lineTo(cx - 9.5f * u, cy - 1 * u); p.close();
                     c.drawPath(p, fill);
                     break;
-                default: {        // ratas
+                case "updates":   // arrow down into a tray
+                    stroke.setStrokeWidth(2.3f * u);
+                    c.drawLine(cx, cy - 8.5f * u, cx, cy + 2.5f * u, stroke);
+                    c.drawLine(cx - 4.5f * u, cy - 2 * u, cx, cy + 2.5f * u, stroke);
+                    c.drawLine(cx + 4.5f * u, cy - 2 * u, cx, cy + 2.5f * u, stroke);
+                    p.moveTo(cx - 8.5f * u, cy + 2 * u); p.lineTo(cx - 8.5f * u, cy + 8 * u); p.lineTo(cx + 8.5f * u, cy + 8 * u); p.lineTo(cx + 8.5f * u, cy + 2 * u);
+                    c.drawPath(p, stroke);
+                    break;
+                default: {        // gear
                     for (int i = 0; i < 8; i++) {
                         c.save();
                         c.rotate(i * 45, cx, cy);

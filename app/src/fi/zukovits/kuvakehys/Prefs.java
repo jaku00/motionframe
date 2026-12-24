@@ -7,108 +7,128 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Kaikki asetukset ja niiden skeema. Sama skeema rakentaa tabletin asetusnakyman ja selaimen etaohjaussivun.
+ * All settings and their schema. The same schema builds the on-device settings screen and the web remote page.
+ * Titles, subtitles, group headers and footers are string resource names (res/values/strings.xml), resolved with
+ * {@link L#str(Context, String)} so they follow the chosen language.
  */
 public final class Prefs {
-    public enum Type { BOOL, INT, SLIDER, TEXT, DECIMAL }
+    public enum Type { BOOL, INT, SLIDER, TEXT, DECIMAL, CHOICE }
 
-    /** Yksi asetus. */
+    /** One setting. */
     public static final class Def {
-        public final String key, title, subtitle, unit;
+        public final String key, unit;
         public final Type type;
         public final Object def;
         public final int min, max, step;
-        Def(String key, Type type, String title, String subtitle, Object def, int min, int max, int step, String unit) {
-            this.key = key; this.type = type; this.title = title; this.subtitle = subtitle; this.def = def;
-            this.min = min; this.max = max; this.step = step; this.unit = unit;
+        public final String[] choices;
+        Def(String key, Type type, Object def, int min, int max, int step, String unit, String[] choices) {
+            this.key = key; this.type = type; this.def = def;
+            this.min = min; this.max = max; this.step = step; this.unit = unit; this.choices = choices;
         }
+        /** String resource name of the title. */
+        public String title() { return "p_" + key; }
+        /** String resource name of the optional subtitle. */
+        public String subtitle() { return "p_" + key + "_sub"; }
     }
 
-    /** Ryhma (iOS-kortti) otsikolla ja alatekstilla. */
+    /** A group (one iOS-style card) with optional header and footer resource names. */
     public static final class Group {
         public final String header, footer;
         public final List<Def> defs = new ArrayList<>();
         Group(String header, String footer) { this.header = header; this.footer = footer; }
     }
 
-    /** Sivupalkin osio. */
+    /** A sidebar section. */
     public static final class Section {
-        public final String id, title, glyph;
+        public final String id, glyph;
         public final int color;
         public final List<Group> groups = new ArrayList<>();
-        Section(String id, String title, String glyph, int color) { this.id = id; this.title = title; this.glyph = glyph; this.color = color; }
+        Section(String id, String glyph, int color) { this.id = id; this.glyph = glyph; this.color = color; }
+        public String title() { return "sec_" + id; }
     }
 
     public static final List<Section> SECTIONS = new ArrayList<>();
     private static Section cur;
     private static Group grp;
 
-    private static void section(String id, String title, String glyph, int color) { cur = new Section(id, title, glyph, color); SECTIONS.add(cur); }
+    private static void section(String id, String glyph, int color) { cur = new Section(id, glyph, color); SECTIONS.add(cur); }
     private static void group(String header, String footer) { grp = new Group(header, footer); cur.groups.add(grp); }
-    private static void bool(String k, String t, String s, boolean d) { grp.defs.add(new Def(k, Type.BOOL, t, s, d, 0, 0, 0, null)); }
-    private static void num(String k, String t, String s, int d, int min, int max, int step, String unit) { grp.defs.add(new Def(k, Type.INT, t, s, d, min, max, step, unit)); }
-    private static void slider(String k, String t, String s, int d, int min, int max) { grp.defs.add(new Def(k, Type.SLIDER, t, s, d, min, max, 1, null)); }
-    private static void text(String k, String t, String s, String d) { grp.defs.add(new Def(k, Type.TEXT, t, s, d, 0, 0, 0, null)); }
-    private static void dec(String k, String t, String s, String d) { grp.defs.add(new Def(k, Type.DECIMAL, t, s, d, 0, 0, 0, null)); }
+    private static void bool(String k, boolean d) { grp.defs.add(new Def(k, Type.BOOL, d, 0, 0, 0, null, null)); }
+    private static void num(String k, int d, int min, int max, int step, String unit) { grp.defs.add(new Def(k, Type.INT, d, min, max, step, unit, null)); }
+    private static void slider(String k, int d, int min, int max) { grp.defs.add(new Def(k, Type.SLIDER, d, min, max, 1, null, null)); }
+    private static void text(String k, String d) { grp.defs.add(new Def(k, Type.TEXT, d, 0, 0, 0, null, null)); }
+    private static void dec(String k, String d) { grp.defs.add(new Def(k, Type.DECIMAL, d, 0, 0, 0, null, null)); }
+    private static void choice(String k, String d, String... options) { grp.defs.add(new Def(k, Type.CHOICE, d, 0, 0, 0, null, options)); }
 
-    // iOS-jarjestelmavarit
+    // iOS system colors
     public static final int BLUE = 0xFF007AFF, GREEN = 0xFF34C759, ORANGE = 0xFFFF9500, RED = 0xFFFF3B30,
             INDIGO = 0xFF5856D6, TEAL = 0xFF30B0C7, PINK = 0xFFFF2D55, GRAY = 0xFF8E8E93, PURPLE = 0xFFAF52DE, YELLOW = 0xFFFFCC00;
 
+    /** Unit markers that are translated; other units (s, min, h) are shown as is. */
+    public static final String UNIT_DAYS = "@days", UNIT_HOUR = "@hour";
+
     static {
-        section("general", "Esitys", "\u25B6", BLUE);
-        group("Kuvat", "Napautus näytöllä vaihtaa seuraavaan kuvaan.");
-        num("slideSeconds", "Kuvan näyttöaika", null, 20, 3, 600, 1, "s");
-        bool("shuffle", "Satunnainen järjestys", null, true);
-        group("Tehosteet", "Ken Burns liikuttaa ja zoomaa kuvaa hitaasti. Pystykuvat rinnakkain käyttää vaakanäytön koko leveyden.");
-        bool("kenBurns", "Ken Burns -liike", null, true);
-        bool("splitView", "Pystykuvat rinnakkain", null, true);
+        section("general", "\u25B6", BLUE);
+        group("g_images", "g_images_ft");
+        num("slideSeconds", 20, 3, 600, 1, "s");
+        bool("shuffle", true);
+        group("g_effects", "g_effects_ft");
+        bool("kenBurns", true);
+        bool("splitView", true);
 
-        section("immich", "Kuvat & Immich", "\u21BB", TEAL);
-        group("Immich", "Jakolinkki muodossa http://palvelin:2283/share/... Android 6 toimii varmimmin paikallisella http-osoitteella.");
-        text("shareUrl", "Jakolinkki", null, "");
-        num("syncMinutes", "Päivitysväli", null, 60, 5, 1440, 5, "min");
-        group("Älykäs järjestys", "Samana päivänä aiempina vuosina otetut kuvat ja jakoon juuri lisätyt kuvat näkyvät useammin.");
-        bool("onThisDay", "Tänä päivänä vuosia sitten", null, true);
-        bool("recencyBoost", "Painota uusia kuvia", null, true);
-        num("recencyDays", "Uutena pidetään", null, 14, 1, 90, 1, "pv");
+        section("immich", "\u21BB", TEAL);
+        group("g_immich", "g_immich_ft");
+        text("shareUrl", "");
+        num("syncMinutes", 60, 5, 1440, 5, "min");
+        group("g_smart", "g_smart_ft");
+        bool("onThisDay", true);
+        bool("recencyBoost", true);
+        num("recencyDays", 14, 1, 90, 1, UNIT_DAYS);
 
-        section("info", "Tiedot näytöllä", "\u25F7", ORANGE);
-        group("Kuvan päällä", null);
-        bool("showClock", "Kello ja päivämäärä", null, true);
-        bool("showInfo", "Kuvan tiedot", "Päivämäärä, paikka ja henkilöt", true);
-        group("Sää", "Säätiedot: Open-Meteo, ei vaadi tunnusta.");
-        bool("weather", "Näytä sää", null, true);
-        text("placeName", "Paikkakunta", null, "Helsinki");
-        dec("lat", "Leveysaste", null, "60.1699");
-        dec("lon", "Pituusaste", null, "24.9384");
-        group("Kalenteri", "Julkinen .ics-osoite, esim. Google- tai Outlook-kalenterin julkaisulinkki. Näyttää seuraavan 7 päivän tapahtumat.");
-        text("calendarUrl", "iCal-osoite", null, "");
+        section("info", "\u25F7", ORANGE);
+        group("g_overlay", null);
+        bool("showClock", true);
+        bool("showInfo", true);
+        group("g_weather", "g_weather_ft");
+        bool("weather", true);
+        text("placeName", "");
+        dec("lat", "");
+        dec("lon", "");
+        group("g_calendar", "g_calendar_ft");
+        text("calendarUrl", "");
 
-        section("motion", "Liiketunnistus", "\u25CE", GREEN);
-        group("Tunnistus", "Seuraa Liike nyt -mittaria ja säädä herkkyys niin, että käden heilautus ylittää rajan mutta tyhjä huone ei.");
-        slider("sensitivity", "Herkkyys", null, 6, 1, 10);
-        bool("cameraFront", "Etukamera", "Pois = takakamera", true);
-        group("Valmiustila", null);
-        num("awakeMinutes", "Valmiustilaan liikkeen jälkeen", null, 30, 1, 240, 1, "min");
+        section("motion", "\u25CE", GREEN);
+        group("g_detection", "g_detection_ft");
+        slider("sensitivity", 6, 1, 10);
+        bool("cameraFront", true);
+        group("g_standby", null);
+        num("awakeMinutes", 30, 1, 240, 1, "min");
 
-        section("display", "Näyttö & yö", "\u263E", INDIGO);
-        group("Kirkkaus", "Käyttää tabletin valoisuusanturia: pimeässä huoneessa näyttö himmenee.");
-        bool("autoBrightness", "Automaattinen kirkkaus", null, true);
-        group("Yöaikataulu", "Yöllä liike ei herätä näyttöä. Kosketus herättää silti.");
-        bool("nightEnabled", "Yötila", null, false);
-        num("nightStart", "Alkaa", null, 23, 0, 23, 1, ":00");
-        num("nightEnd", "Päättyy", null, 6, 0, 23, 1, ":00");
+        section("display", "\u263E", INDIGO);
+        group("g_brightness", "g_brightness_ft");
+        bool("autoBrightness", true);
+        group("g_night", "g_night_ft");
+        bool("nightEnabled", false);
+        num("nightStart", 23, 0, 23, 1, UNIT_HOUR);
+        num("nightEnd", 6, 0, 23, 1, UNIT_HOUR);
 
-        section("home", "Kotiautomaatio", "\u2302", PINK);
-        group("Home Assistant", "Lähettää webhookiin tapahtumat motion, screen_on ja screen_off. Home Assistant voi ohjata tablettia osoitteista /api/wake, /api/sleep, /api/next ja /api/status.");
-        bool("haEnabled", "Home Assistant", null, true);
-        text("haWebhook", "Webhook-osoite", null, "");
-        group("Etäohjaus", "Asetukset selaimella kotiverkosta. Ei salasanaa, käytä vain luotetussa verkossa.");
-        bool("webRemote", "Selainetäohjaus", null, false);
-        num("webPort", "Portti", null, 8080, 1024, 65000, 1, null);
+        section("home", "\u2302", PINK);
+        group("g_ha", "g_ha_ft");
+        bool("haEnabled", true);
+        text("haWebhook", "");
+        group("g_remote", "g_remote_ft");
+        bool("webRemote", false);
+        num("webPort", 8080, 1024, 65000, 1, null);
 
-        section("system", "Järjestelmä", "\u2699", GRAY);
+        section("updates", "\u2193", BLUE);
+        group("g_updates", "g_updates_ft");
+        text("updateUrl", "");
+        text("deviceName", "MotionFrame");
+        num("updateHours", 6, 1, 168, 1, "h");
+
+        section("system", "\u2699", GRAY);
+        group("g_language", null);
+        choice("language", "auto", "auto", "en", "fi");
     }
 
     public static Def find(String key) {
@@ -120,14 +140,15 @@ public final class Prefs {
 
     private final SharedPreferences sp;
 
-    /** Paikalliset oletukset assets/local.properties -tiedostosta (ei gitissä), esim. shareUrl=... */
+    /** Build-time defaults from assets/local.properties (not in git), e.g. shareUrl=... */
     private static java.util.Properties local;
 
     public Prefs(Context c) {
+        // The file name is kept from the first (Finnish) version so existing installations keep their settings
         sp = c.getSharedPreferences("asetukset", Context.MODE_PRIVATE);
-        // Versio 1 tallensi kaikki asetukset kerralla (myös kellon pois päältä) -> palautetaan uudet oletukset
+        // Version 1 saved every setting at once (clock off included): restore the new defaults
         if (sp.getInt("schema", 1) < 2) {
-            sp.edit().remove("showClock").remove("cameraFront").putInt("schema", 2).apply();
+            sp.edit().remove("showClock").remove("cameraFront").putInt("schema", 2).commit();
         }
         synchronized (Prefs.class) {
             if (local == null) {
@@ -139,6 +160,17 @@ public final class Prefs {
                 } catch (Exception ignored) {}
             }
         }
+        persistLocalDefaults();
+    }
+
+    /** Store build-time defaults as real settings, so that later generic (CI-built) APKs do not lose them. */
+    private void persistLocalDefaults() {
+        if (sp.getInt("schema", 1) >= 3 || local == null) return;
+        SharedPreferences.Editor e = sp.edit();
+        for (String k : local.stringPropertyNames()) {
+            if (!sp.contains(k) && find(k) != null && !local.getProperty(k).trim().isEmpty()) e.putString(k, local.getProperty(k).trim());
+        }
+        e.putInt("schema", 3).apply();
     }
 
     private static String localDefault(String key, String def) {
@@ -150,7 +182,7 @@ public final class Prefs {
     public boolean b(String key) {
         Def d = find(key);
         boolean def = d != null && (Boolean) d.def;
-        // vanha versio tallensi kameran int-arvona
+        // an old version stored the camera as an int
         if (key.equals("cameraFront") && sp.contains(key)) {
             try { return sp.getBoolean(key, def); } catch (ClassCastException e) { return sp.getInt(key, 1) == 1; }
         }
@@ -185,7 +217,7 @@ public final class Prefs {
         e.apply();
     }
 
-    /** Asettaa arvon tekstimuodosta (selaimen lomake). */
+    /** Set a value from its text form (web form). */
     public void putFromString(Def d, String v) {
         switch (d.type) {
             case BOOL: put(d.key, "on".equals(v) || "true".equals(v) || "1".equals(v)); break;
@@ -196,14 +228,14 @@ public final class Prefs {
         }
     }
 
-    // Pikakutsut
+    // Shortcuts
     public String shareUrl() { return s("shareUrl"); }
     public int slideSeconds() { return i("slideSeconds"); }
     public int awakeMinutes() { return i("awakeMinutes"); }
     public int sensitivity() { return i("sensitivity"); }
     public int syncMinutes() { return i("syncMinutes"); }
 
-    /** Onko nyt yoaika. */
+    /** Whether the night schedule is active now. */
     public boolean isNight() {
         if (!b("nightEnabled")) return false;
         int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);

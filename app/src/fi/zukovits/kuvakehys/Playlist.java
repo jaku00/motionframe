@@ -10,12 +10,13 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
 
-/** Rakentaa painotetun esityslistan: tänä päivänä -kuvat ja uudet kuvat näkyvät useammin. */
+/** Builds a weighted playlist: on-this-day photos and new photos are shown more often. */
 public final class Playlist {
     public static List<File> build(Context c, Prefs p) {
         List<File> all = new ArrayList<>();
         add(all, ImmichSync.dir(c));
-        add(all, new File(Environment.getExternalStorageDirectory(), "Kuvakehys"));
+        add(all, new File(Environment.getExternalStorageDirectory(), "MotionFrame"));
+        add(all, new File(Environment.getExternalStorageDirectory(), "Kuvakehys"));   // legacy folder name
         if (all.isEmpty()) return all;
 
         boolean shuffle = p.b("shuffle");
@@ -43,7 +44,7 @@ public final class Playlist {
         }
         Random r = new Random();
         Collections.shuffle(list, r);
-        // Ei samaa kuvaa peräkkäin
+        // Never the same photo twice in a row
         for (int i = 1; i < list.size(); i++) {
             if (list.get(i).equals(list.get(i - 1))) {
                 for (int t = 0; t < 10; t++) {
@@ -55,7 +56,7 @@ public final class Playlist {
                 }
             }
         }
-        // Kierros alkaa tänä päivänä -kuvalla
+        // A round starts with an on-this-day photo
         if (!today.isEmpty()) {
             File first = today.get(r.nextInt(today.size()));
             list.remove(first);

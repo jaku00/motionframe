@@ -5,7 +5,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 
-/** Yhteiset UI-apurit (iOS 26 -henkiset värit, fontit ja lasipinnat). */
+/** Shared UI helpers (iOS 26 style colors, fonts and glass surfaces). */
 public final class Ui {
     public static final Typeface REGULAR = Typeface.create("sans-serif", Typeface.NORMAL);
     public static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
@@ -23,7 +23,7 @@ public final class Ui {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics()));
     }
 
-    /** Pyöristetty pinta reunaviivalla. */
+    /** Rounded surface with an outline. */
     public static GradientDrawable round(int color, float radiusPx, int strokeColor, int strokePx) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
@@ -32,12 +32,12 @@ public final class Ui {
         return g;
     }
 
-    /** Tumma lasi kuvan päälle. */
+    /** Dark glass on top of photos. */
     public static GradientDrawable darkGlass(Context c) {
         return round(0x66000000, dp(c, 28), 0x40FFFFFF, Math.max(1, dp(c, 0.75f)));
     }
 
-    /** Vaalea lasi asetusnäkymään. */
+    /** Light glass for the settings screen. */
     public static GradientDrawable lightGlass(Context c, float radiusDp) {
         return round(0xC8FFFFFF, dp(c, radiusDp), 0xB3FFFFFF, Math.max(1, dp(c, 0.75f)));
     }

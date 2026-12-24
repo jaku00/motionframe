@@ -21,16 +21,16 @@ import java.util.Set;
 import java.util.TimeZone;
 
 /**
- * Hakee kuvat Immichin jakolinkistä (album- tai yksittäisjako) ja pitää paikallisen välimuistin ajan tasalla.
- * Tukee vanhaa (assets-lista), albumi- ja timeline-rajapintaa. Tallentaa jokaiselle kuvalle metatiedot (<id>.json).
+ * Downloads the photos of an Immich share link (album or individual share) and keeps a local cache up to date.
+ * Supports the old assets list, the album API and the newer timeline API. Stores metadata for each photo (<id>.json).
  */
 public final class ImmichSync {
-    static final String TAG = "Kuvakehys";
+    static final String TAG = "MotionFrame";
     private static Handler handler;
     private static Context app;
 
     public static File dir(Context c) {
-        File d = new File(c.getFilesDir(), "kuvat");
+        File d = new File(c.getFilesDir(), "kuvat");   // folder name kept for existing installations
         if (!d.exists()) d.mkdirs();
         return d;
     }
@@ -59,17 +59,20 @@ public final class ImmichSync {
                 runOnce(app, p.shareUrl());
             } catch (Throwable e) {
                 Log.e(TAG, "sync", e);
-                State.syncStatus = stamp() + " virhe, uusi yritys minuutin päästä: " + e.getMessage();
+                State.syncStatus = L.s(app, R.string.sync_retry, stamp(app), e.getMessage());
                 delay = 60000L;
             }
             handler.postDelayed(this, delay);
         }
     };
 
-    static String stamp() { return new SimpleDateFormat("d.M. HH:mm", Locale.getDefault()).format(new Date()); }
+    static String stamp(Context c) {
+        Context l = L.ctx(c);
+        return new SimpleDateFormat(l.getString(R.string.fmt_stamp), l.getResources().getConfiguration().locale).format(new Date());
+    }
 
     static void runOnce(Context c, String shareUrl) throws Exception {
-        if (shareUrl == null || shareUrl.trim().isEmpty()) { State.syncStatus = "Jakolinkkiä ei ole asetettu"; return; }
+        if (shareUrl == null || shareUrl.trim().isEmpty()) { State.syncStatus = L.s(c, R.string.sync_no_link); return; }
         Uri u = Uri.parse(shareUrl.trim());
         String base = u.getScheme() + "://" + u.getEncodedAuthority();
         String path = u.getEncodedPath() == null ? "" : u.getEncodedPath();
@@ -77,9 +80,9 @@ public final class ImmichSync {
         int si = path.indexOf("/share/"), sl = path.indexOf("/s/");
         if (si >= 0) { base += path.substring(0, si); auth = "key=" + Uri.encode(path.substring(si + 7).replace("/", "")); }
         else if (sl >= 0) { base += path.substring(0, sl); auth = "slug=" + Uri.encode(path.substring(sl + 3).replace("/", "")); }
-        else { State.syncStatus = "Linkki ei ole Immich-jakolinkki"; return; }
+        else { State.syncStatus = L.s(c, R.string.sync_bad_link); return; }
 
-        State.syncStatus = stamp() + " haetaan listaa…";
+        State.syncStatus = L.s(c, R.string.sync_listing, stamp(c));
         JSONObject link = new JSONObject(Net.getString(base + "/api/shared-links/me?" + auth));
         JSONArray assets = link.optJSONArray("assets");
         JSONObject album = link.optJSONObject("album");
@@ -88,7 +91,7 @@ public final class ImmichSync {
             try {
                 JSONObject a = new JSONObject(Net.getString(base + "/api/albums/" + albumId + "?" + auth));
                 assets = a.optJSONArray("assets");
-            } catch (Exception e) { Log.w(TAG, "albums-kutsu: " + e.getMessage()); }
+            } catch (Exception e) { Log.w(TAG, "albums call: " + e.getMessage()); }
             if (assets == null || assets.length() == 0) assets = timeline(base, albumId, auth);
         }
         if (assets == null) assets = new JSONArray();
@@ -106,9 +109,9 @@ public final class ImmichSync {
             wanted.add(f.getName());
             wanted.add(id + ".json");
             if (!f.exists() || f.length() == 0) {
-                State.syncStatus = stamp() + " ladataan " + (i + 1) + "/" + assets.length();
+                State.syncStatus = L.s(c, R.string.sync_downloading, stamp(c), i + 1, assets.length());
                 try { Net.download(base + "/api/assets/" + id + "/thumbnail?size=preview&" + auth, f); downloaded++; }
-                catch (Exception e) { Log.w(TAG, "lataus " + id + ": " + e.getMessage()); failed++; continue; }
+                catch (Exception e) { Log.w(TAG, "download " + id + ": " + e.getMessage()); failed++; continue; }
             }
             if (!Meta.sidecar(f).exists()) {
                 writeMeta(base, auth, a, f);
@@ -122,12 +125,14 @@ public final class ImmichSync {
         }
         if (metaFetched > 0) Meta.invalidate();
         State.imageCount = images;
-        Log.e(TAG, "sync valmis: kuvia " + images + ", ladattu " + downloaded + ", metatietoja " + metaFetched + ", epäonnistui " + failed);
-        State.syncStatus = stamp() + " · " + images + " kuvaa" + (downloaded > 0 ? ", " + downloaded + " uutta" : "")
-                + (removed > 0 ? ", " + removed / 2 + " poistettu" : "") + (failed > 0 ? ", " + failed + " epäonnistui" : "");
+        Log.e(TAG, "sync done: photos " + images + ", downloaded " + downloaded + ", metadata " + metaFetched + ", failed " + failed);
+        State.syncStatus = L.s(c, R.string.sync_done, stamp(c), images)
+                + (downloaded > 0 ? L.s(c, R.string.sync_new, downloaded) : "")
+                + (removed > 0 ? L.s(c, R.string.sync_removed, removed / 2) : "")
+                + (failed > 0 ? L.s(c, R.string.sync_failed, failed) : "");
     }
 
-    /** Hakee kuvan tiedot (pvm, paikka, henkilöt). Jos jako ei näytä metatietoja, käyttää listan tietoja. */
+    /** Fetch photo details (date, place, people). If the share hides metadata, the list data is used. */
     static void writeMeta(String base, String auth, JSONObject a, File f) {
         String date = localDate(a);
         String city = a.optString("city", ""), country = a.optString("country", "");
@@ -146,11 +151,11 @@ public final class ImmichSync {
                 String n = Meta.clean(pp.getJSONObject(j).optString("name", ""));
                 if (!n.isEmpty()) people.add(n);
             }
-        } catch (Exception e) { Log.w(TAG, "metatiedot: " + e.getMessage()); }
+        } catch (Exception e) { Log.w(TAG, "metadata: " + e.getMessage()); }
         Meta.write(f, date, Meta.clean(city), Meta.clean(country), people);
     }
 
-    /** Paikallinen kuvausaika muodossa yyyy-MM-dd... */
+    /** Local capture time as yyyy-MM-dd... */
     static String localDate(JSONObject a) {
         String ldt = Meta.clean(a.optString("localDateTime", ""));
         if (ldt.length() >= 10) return ldt;
@@ -170,7 +175,7 @@ public final class ImmichSync {
         } catch (Exception e) { return fc; }
     }
 
-    /** Uudempi Immich: albumin kuvat aikaikkunoittain. */
+    /** Newer Immich: album photos by time bucket. */
     static JSONArray timeline(String base, String albumId, String auth) throws Exception {
         JSONArray out = new JSONArray();
         String q = "albumId=" + albumId + "&" + auth;

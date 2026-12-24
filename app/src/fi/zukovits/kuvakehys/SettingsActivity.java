@@ -37,22 +37,23 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Asetukset iPadOS 26 -henkisesti: sivupalkki, lasikortit, kytkimet ja sumennettu kuva taustalla. */
+/** Settings in an iPadOS 26 style: sidebar, glass cards, switches and a blurred photo in the background. */
 public class SettingsActivity extends Activity {
     private Prefs prefs;
     private final Handler h = new Handler();
     private LinearLayout sidebarList, detail;
     private ScrollView detailScroll;
     private String current = "general";
-    private final List<Runnable> live = new ArrayList<>();   // päivittyvät tilarivit
+    private final List<Runnable> live = new ArrayList<>();   // live status rows
     private String startUrl;
-    private boolean infoDirty = false;
+    private boolean infoDirty = false, updateDirty = false;
 
     private int dp(float v) { return Ui.dp(this, v); }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = new Prefs(this);
+        L.apply(this);
         startUrl = prefs.shareUrl();
         State.lastMotion = SystemClock.elapsedRealtime();
 
@@ -72,13 +73,13 @@ public class SettingsActivity extends Activity {
         content.setPadding(dp(20), dp(20), dp(20), 0);
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
 
-        // Sivupalkki
+        // Sidebar
         LinearLayout sidebar = new LinearLayout(this);
         sidebar.setOrientation(LinearLayout.VERTICAL);
         sidebar.setBackground(Ui.lightGlass(this, 34));
         sidebar.setElevation(dp(3));
         sidebar.setPadding(dp(12), dp(18), dp(12), dp(12));
-        TextView title = label("Asetukset", 34, Ui.BOLD, Ui.LABEL);
+        TextView title = label(getString(R.string.settings), 34, Ui.BOLD, Ui.LABEL);
         title.setPadding(dp(12), dp(6), 0, dp(16));
         sidebar.addView(title);
         sidebarList = new LinearLayout(this);
@@ -90,7 +91,7 @@ public class SettingsActivity extends Activity {
         sp.bottomMargin = dp(20);
         content.addView(sidebar, sp);
 
-        // Sisältö
+        // Content
         detailScroll = new ScrollView(this);
         detailScroll.setVerticalScrollBarEnabled(false);
         detailScroll.setClipToPadding(false);
@@ -115,6 +116,7 @@ public class SettingsActivity extends Activity {
         h.removeCallbacks(tick);
         if (!startUrl.equals(prefs.shareUrl())) { startUrl = prefs.shareUrl(); ImmichSync.syncNow(this); }
         if (infoDirty) { infoDirty = false; startService(new Intent(this, MotionService.class).setAction("refreshInfo")); }
+        if (updateDirty) { updateDirty = false; startService(new Intent(this, MotionService.class).setAction("checkUpdate")); }
         super.onPause();
     }
 
@@ -129,13 +131,13 @@ public class SettingsActivity extends Activity {
 
     private final Runnable tick = new Runnable() {
         public void run() {
-            State.lastMotion = SystemClock.elapsedRealtime();   // asetuksissa ei mennä valmiustilaan
+            State.lastMotion = SystemClock.elapsedRealtime();   // no standby while in settings
             for (Runnable r : live) r.run();
             h.postDelayed(this, 400);
         }
     };
 
-    // ---------------- Sivupalkki ----------------
+    // ---------------- Sidebar ----------------
 
     private void buildSidebar() {
         sidebarList.removeAllViews();
@@ -147,7 +149,7 @@ public class SettingsActivity extends Activity {
             row.setPadding(dp(10), dp(9), dp(12), dp(9));
             if (sel) row.setBackground(Ui.round(Prefs.BLUE, dp(14), 0, 0));
             row.addView(new IosViews.Icon(this, s.id, s.color), new LinearLayout.LayoutParams(dp(30), dp(30)));
-            TextView t = label(s.title, 17, sel ? Ui.MEDIUM : Ui.REGULAR, sel ? Color.WHITE : Ui.LABEL);
+            TextView t = label(L.str(this, s.title()), 17, sel ? Ui.MEDIUM : Ui.REGULAR, sel ? Color.WHITE : Ui.LABEL);
             t.setPadding(dp(12), 0, 0, 0);
             row.addView(t);
             row.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { current = s.id; buildSidebar(); showSection(s.id); } });
@@ -168,7 +170,7 @@ public class SettingsActivity extends Activity {
         return ic;
     }
 
-    // ---------------- Osio ----------------
+    // ---------------- Section ----------------
 
     private void showSection(String id) {
         live.clear();
@@ -177,13 +179,13 @@ public class SettingsActivity extends Activity {
         for (Prefs.Section s : Prefs.SECTIONS) if (s.id.equals(id)) sec = s;
         if (sec == null) return;
 
-        // Otsikkorivi + Valmis-nappi
+        // Title row + Done button
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(4), dp(10), 0, dp(6));
-        TextView t = label(sec.title, 34, Ui.BOLD, Ui.LABEL);
+        TextView t = label(L.str(this, sec.title()), 34, Ui.BOLD, Ui.LABEL);
         head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView done = label("Valmis", 17, Ui.MEDIUM, Prefs.BLUE);
+        TextView done = label(getString(R.string.done), 17, Ui.MEDIUM, Prefs.BLUE);
         done.setPadding(dp(22), dp(11), dp(22), dp(11));
         done.setBackground(Ui.lightGlass(this, 22));
         done.setElevation(dp(3));
@@ -195,9 +197,10 @@ public class SettingsActivity extends Activity {
         if (id.equals("motion")) motionCard();
         if (id.equals("home")) homeInfo();
         if (id.equals("system")) systemCards();
+        if (id.equals("updates")) updateCards();
 
         for (Prefs.Group g : sec.groups) {
-            LinearLayout card = group(g.header, g.footer);
+            LinearLayout card = group(res(g.header), res(g.footer));
             boolean first = true;
             for (Prefs.Def d : g.defs) {
                 if (!first) separator(card);
@@ -208,7 +211,7 @@ public class SettingsActivity extends Activity {
         detailScroll.scrollTo(0, 0);
     }
 
-    /** Ryhmän otsikko + lasikortti + alateksti. Palauttaa kortin. */
+    /** Group header + glass card + footer. Returns the card. */
     private LinearLayout group(String header, String footer) {
         if (header != null) {
             TextView hd = label(header.toUpperCase(Locale.getDefault()), 13, Ui.REGULAR, 0xFF6D6D72);
@@ -256,17 +259,47 @@ public class SettingsActivity extends Activity {
         return row;
     }
 
+    /** Resolves a string resource name; null or a missing resource gives null (no header, footer or subtitle). */
+    private String res(String name) {
+        String v = L.str(this, name);
+        return v.isEmpty() ? null : v;
+    }
+
+    /** iOS-style segmented control for a CHOICE setting. */
+    private View choiceRow(final Prefs.Def d) {
+        LinearLayout row = baseRow(L.str(this, d.title()), res(d.subtitle()));
+        LinearLayout seg = new LinearLayout(this);
+        seg.setBackground(Ui.round(Ui.FILL, dp(9), 0, 0));
+        seg.setPadding(dp(2), dp(2), dp(2), dp(2));
+        String cur = prefs.s(d.key);
+        for (final String opt : d.choices) {
+            TextView b = label(L.str(this, "choice_" + d.key + "_" + opt), 14, opt.equals(cur) ? Ui.MEDIUM : Ui.REGULAR, Ui.LABEL);
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(dp(14), dp(6), dp(14), dp(6));
+            if (opt.equals(cur)) { b.setBackground(Ui.round(Color.WHITE, dp(7), 0, 0)); b.setElevation(dp(1)); }
+            b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+                prefs.put(d.key, opt);
+                sideEffects(d.key);
+                if (d.key.equals("language")) recreate(); else showSection(current);
+            } });
+            seg.addView(b);
+        }
+        row.addView(seg);
+        return row;
+    }
+
     private View defRow(final Prefs.Def d) {
         switch (d.type) {
+            case CHOICE: return choiceRow(d);
             case BOOL: {
-                LinearLayout row = baseRow(d.title, d.subtitle);
+                LinearLayout row = baseRow(L.str(this, d.title()), res(d.subtitle()));
                 IosViews.Switch sw = new IosViews.Switch(this, prefs.b(d.key));
                 sw.setListener(new IosViews.OnChange<Boolean>() { public void changed(Boolean v) { prefs.put(d.key, v); sideEffects(d.key); } });
                 row.addView(sw);
                 return row;
             }
             case INT: {
-                LinearLayout row = baseRow(d.title, d.subtitle);
+                LinearLayout row = baseRow(L.str(this, d.title()), res(d.subtitle()));
                 final TextView val = label(fmt(d, prefs.i(d.key)), 17, Ui.REGULAR, Ui.SECONDARY);
                 val.setPadding(0, 0, dp(14), 0);
                 row.addView(val);
@@ -277,7 +310,7 @@ public class SettingsActivity extends Activity {
                 LinearLayout col = new LinearLayout(this);
                 col.setOrientation(LinearLayout.VERTICAL);
                 col.setPadding(0, dp(6), 0, dp(8));
-                LinearLayout top = baseRow(d.title, d.subtitle);
+                LinearLayout top = baseRow(L.str(this, d.title()), res(d.subtitle()));
                 top.setMinimumHeight(dp(40));
                 final TextView val = label(prefs.i(d.key) + " / " + d.max, 17, Ui.REGULAR, Ui.SECONDARY);
                 top.addView(val);
@@ -290,8 +323,8 @@ public class SettingsActivity extends Activity {
                 return col;
             }
             default: {
-                LinearLayout row = baseRow(d.title, d.subtitle);
-                row.removeViewAt(1);   // spacer pois, tekstikenttä täyttää
+                LinearLayout row = baseRow(L.str(this, d.title()), res(d.subtitle()));
+                row.removeViewAt(1);   // remove the spacer, the text field fills the row
                 final EditText et = new EditText(this);
                 et.setBackground(null);
                 et.setSingleLine(true);
@@ -300,7 +333,8 @@ public class SettingsActivity extends Activity {
                 et.setTypeface(Ui.REGULAR);
                 et.setTextColor(0xFF3C3C43);
                 et.setHintTextColor(Ui.TERTIARY);
-                et.setHint(d.key.equals("haWebhook") ? "http://homeassistant:8123/api/webhook/…" : d.key.equals("calendarUrl") ? "https://…/basic.ics" : "");
+                et.setHint(L.str(this, "hint_" + (d.key.equals("haWebhook") ? "webhook" : d.key.equals("calendarUrl") ? "calendar"
+                        : d.key.equals("updateUrl") ? "update" : d.key.equals("shareUrl") ? "share" : "none")));
                 et.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
                 et.setEllipsize(TextUtils.TruncateAt.START);
                 et.setPadding(dp(16), 0, dp(6), 0);
@@ -319,12 +353,13 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    private static String fmt(Prefs.Def d, int v) {
-        if (":00".equals(d.unit)) return String.format(Locale.US, "%02d.00", v);
+    private String fmt(Prefs.Def d, int v) {
+        if (Prefs.UNIT_HOUR.equals(d.unit)) return getString(R.string.fmt_hour, v);
+        if (Prefs.UNIT_DAYS.equals(d.unit)) return v + " " + getString(R.string.unit_days);
         return d.unit == null ? String.valueOf(v) : v + " " + d.unit;
     }
 
-    /** iOS-stepperi (− | +), pitkä painallus toistaa. */
+    /** iOS stepper (− | +), long press repeats. */
     private View stepper(final Prefs.Def d, final TextView val) {
         LinearLayout st = new LinearLayout(this);
         st.setBackground(Ui.round(Ui.FILL, dp(9), 0, 0));
@@ -370,10 +405,11 @@ public class SettingsActivity extends Activity {
             case "cameraFront": startService(new Intent(this, MotionService.class).setAction("restartCamera")); break;
             case "weather": case "lat": case "lon": case "placeName": case "calendarUrl":
             case "webRemote": case "webPort": case "haEnabled": infoDirty = true; break;
+            case "updateUrl": case "updateHours": case "deviceName": updateDirty = true; break;
         }
     }
 
-    // ---------------- Erikoiskortit ----------------
+    // ---------------- Special cards ----------------
 
     private TextView valueRow(LinearLayout card, String title, boolean sep) {
         if (sep) separator(card);
@@ -397,23 +433,23 @@ public class SettingsActivity extends Activity {
     }
 
     private void statusCard() {
-        LinearLayout card = group("Tila", null);
-        final TextView screen = valueRow(card, "Näyttö", false);
+        LinearLayout card = group(getString(R.string.st_status), null);
+        final TextView screen = valueRow(card, getString(R.string.st_screen), false);
         final TextView immich = valueRow(card, "Immich", true);
-        final TextView cam = valueRow(card, "Kamera", true);
-        final TextView wx = valueRow(card, "Sää", true);
+        final TextView cam = valueRow(card, getString(R.string.st_camera), true);
+        final TextView wx = valueRow(card, getString(R.string.st_weather), true);
         live.add(new Runnable() { public void run() {
-            screen.setText(prefs.isNight() ? "Yötila" : "Päällä · valmiustilaan " + prefs.awakeMinutes() + " min kuluttua viimeisestä liikkeestä");
-            immich.setText(State.syncStatus);
-            cam.setText(State.cameraStatus);
-            wx.setText(!prefs.b("weather") ? "pois" : State.weatherText != null ? State.weatherText + "   " + State.weatherDetail
-                    : State.weatherError != null ? "virhe: " + State.weatherError : "haetaan…");
+            screen.setText(prefs.isNight() ? getString(R.string.st_night) : getString(R.string.st_on, prefs.awakeMinutes()));
+            immich.setText(State.syncStatus == null ? getString(R.string.sync_not_run) : State.syncStatus);
+            cam.setText(State.cameraStatus == null ? getString(R.string.cam_off) : State.cameraStatus);
+            wx.setText(!prefs.b("weather") ? getString(R.string.st_off) : State.weatherText != null ? State.weatherText + "   " + State.weatherDetail
+                    : State.weatherError != null ? getString(R.string.st_error, State.weatherError) : getString(R.string.st_fetching));
         }});
 
         LinearLayout act = group(null, null);
-        actionRow(act, "Päivitä kuvat Immichista nyt", Prefs.BLUE, false, new View.OnClickListener() {
+        actionRow(act, getString(R.string.act_sync), Prefs.BLUE, false, new View.OnClickListener() {
             public void onClick(View v) { ImmichSync.syncNow(SettingsActivity.this); } });
-        actionRow(act, "Testaa valmiustila", Prefs.BLUE, true, new View.OnClickListener() {
+        actionRow(act, getString(R.string.act_test_sleep), Prefs.BLUE, true, new View.OnClickListener() {
             public void onClick(View v) {
                 final Context app = getApplicationContext();
                 finish();
@@ -422,7 +458,7 @@ public class SettingsActivity extends Activity {
     }
 
     private void motionCard() {
-        LinearLayout card = group("Liike nyt", null);
+        LinearLayout card = group(getString(R.string.motion_now), null);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(20), dp(14), dp(20), dp(16));
@@ -434,40 +470,73 @@ public class SettingsActivity extends Activity {
         card.addView(col);
         live.add(new Runnable() { public void run() {
             m.set(State.lastScore, State.threshold);
-            v.setText(String.format(Locale.getDefault(), "%.1f %%   ·   raja %.1f %%   ·   %s", State.lastScore, State.threshold,
-                    State.lastScore >= State.threshold ? "liikettä" : "ei liikettä"));
+            v.setText(getString(R.string.motion_line, State.lastScore, State.threshold,
+                    getString(State.lastScore >= State.threshold ? R.string.motion_yes : R.string.motion_no)));
         }});
     }
 
     private void homeInfo() {
-        LinearLayout card = group("Osoite kotiverkossa", null);
-        final TextView addr = valueRow(card, "Tabletti", false);
+        LinearLayout card = group(getString(R.string.home_address), null);
+        final TextView addr = valueRow(card, getString(R.string.home_tablet), false);
         live.add(new Runnable() { public void run() {
             String ip = ip();
             boolean on = prefs.b("webRemote") || prefs.b("haEnabled");
-            addr.setText(on && ip != null ? "http://" + ip + ":" + prefs.i("webPort") : on ? "ei verkkoa" : "pois päältä");
+            addr.setText(on && ip != null ? "http://" + ip + ":" + prefs.i("webPort") : getString(on ? R.string.home_no_network : R.string.home_disabled));
         }});
     }
 
+    private void updateCards() {
+        LinearLayout card = group(getString(R.string.upd_version), null);
+        final TextView cur = valueRow(card, getString(R.string.upd_installed_v), false);
+        final TextView avail = valueRow(card, getString(R.string.upd_server_v), true);
+        final TextView st = valueRow(card, getString(R.string.st_status), true);
+        LinearLayout notesCard = group(getString(R.string.upd_changes), null);
+        final TextView notes = label("", 15, Ui.REGULAR, 0xFF3C3C43);
+        notes.setPadding(dp(20), dp(14), dp(20), dp(14));
+        notes.setLineSpacing(0, 1.2f);
+        notesCard.addView(notes);
+        live.add(new Runnable() { public void run() {
+            String n = Updater.latestNotes;
+            notes.setText(n == null || n.isEmpty() ? "–" : n);
+        }});
+        live.add(new Runnable() { public void run() {
+            cur.setText(Updater.currentName(SettingsActivity.this) + "  (" + Updater.currentCode(SettingsActivity.this) + ")");
+            avail.setText(Updater.latestName == null ? "–" : Updater.latestName + "  (" + Updater.latestCode + ")");
+            st.setText(Updater.status == null ? getString(R.string.upd_never) : Updater.status);
+        }});
+        LinearLayout act = group(null, null);
+        actionRow(act, getString(R.string.upd_check_now), Prefs.BLUE, false, new View.OnClickListener() {
+            public void onClick(View v) {
+                final Context app = getApplicationContext();
+                MotionService.runOnNet(new Runnable() { public void run() { Updater.check(app); } });
+            } });
+        actionRow(act, getString(R.string.upd_install), Prefs.GREEN, true, new View.OnClickListener() {
+            public void onClick(View v) {
+                final Context app = getApplicationContext();
+                if (!Updater.available(app)) { Updater.status = getString(R.string.upd_none); return; }
+                new Thread(new Runnable() { public void run() { Updater.install(app); } }).start();
+            } });
+    }
+
     private void systemCards() {
-        LinearLayout card = group("Tietoja", null);
-        final TextView owner = valueRow(card, "Laitehallinta", false);
-        TextView ver = valueRow(card, "Versio", true);
-        final TextView ipv = valueRow(card, "IP-osoite", true);
-        final TextView certs = valueRow(card, "Juurivarmenteet", true);
+        LinearLayout card = group(getString(R.string.sys_about), null);
+        final TextView owner = valueRow(card, getString(R.string.sys_admin), false);
+        TextView ver = valueRow(card, getString(R.string.upd_version), true);
+        final TextView ipv = valueRow(card, getString(R.string.sys_ip), true);
+        final TextView certs = valueRow(card, getString(R.string.sys_certs), true);
         try { ver.setText(getPackageManager().getPackageInfo(getPackageName(), 0).versionName); } catch (Exception ignored) {}
         live.add(new Runnable() { public void run() {
             DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
-            owner.setText(dpm.isDeviceOwnerApp(getPackageName()) ? "Kioskitila (device owner)"
-                    : dpm.isAdminActive(new ComponentName(SettingsActivity.this, AdminReceiver.class)) ? "Laitehallinta aktiivinen" : "Ei aktiivinen");
+            owner.setText(getString(dpm.isDeviceOwnerApp(getPackageName()) ? R.string.sys_owner
+                    : dpm.isAdminActive(new ComponentName(SettingsActivity.this, AdminReceiver.class)) ? R.string.sys_admin_on : R.string.sys_admin_off));
             String ip = ip();
             ipv.setText(ip == null ? "–" : ip);
-            certs.setText(State.certCount < 0 ? "virhe" : State.certCount + " kpl");
+            certs.setText(State.certCount < 0 ? getString(R.string.st_error, "") : getString(R.string.sys_certs_n, State.certCount));
         }});
         LinearLayout act = group(null, null);
-        actionRow(act, "Wi-Fi", Prefs.BLUE, false, new View.OnClickListener() {
+        actionRow(act, getString(R.string.sys_wifi), Prefs.BLUE, false, new View.OnClickListener() {
             public void onClick(View v) { startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); } });
-        actionRow(act, "Android-asetukset", Prefs.BLUE, true, new View.OnClickListener() {
+        actionRow(act, getString(R.string.sys_android), Prefs.BLUE, true, new View.OnClickListener() {
             public void onClick(View v) { startActivity(new Intent(Settings.ACTION_SETTINGS)); } });
     }
 
@@ -480,7 +549,7 @@ public class SettingsActivity extends Activity {
         } catch (Exception e) { return null; }
     }
 
-    // ---------------- Apurit ----------------
+    // ---------------- Helpers ----------------
 
     private TextView label(String s, float sp, android.graphics.Typeface tf, int color) {
         TextView t = new TextView(this);
@@ -492,7 +561,7 @@ public class SettingsActivity extends Activity {
         return t;
     }
 
-    /** Sumentaa viimeksi näytetyn kuvan taustaksi (RenderScript). */
+    /** Blur the last shown photo for the background (RenderScript). */
     private Bitmap blur(Bitmap src) {
         if (src == null) return null;
         try {

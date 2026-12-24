@@ -19,10 +19,10 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Pieni HTTP-palvelin kotiverkkoon: Home Assistantin ohjausrajapinta (/api/...) ja valinnainen selainetäohjaus (/).
+ * Small HTTP server for the local network: Home Assistant control API (/api/...) and the optional web remote (/).
  */
 public class WebServer {
-    static final String TAG = "Kuvakehys";
+    static final String TAG = "MotionFrame";
     final int port;
     private final Context c;
     private ServerSocket server;
@@ -43,7 +43,7 @@ public class WebServer {
     private void loop() {
         try {
             server = new ServerSocket(port);
-            Log.i(TAG, "web-palvelin portissa " + port);
+            Log.i(TAG, "web server on port " + port);
             while (running) {
                 final Socket s = server.accept();
                 new Thread(new Runnable() { public void run() { handle(s); } }).start();
@@ -60,10 +60,14 @@ public class WebServer {
             String requestLine = readLine(in);
             if (requestLine == null) { s.close(); return; }
             int contentLength = 0;
-            String line;
+            String line, acceptLang = "";
             while ((line = readLine(in)) != null && !line.isEmpty()) {
-                if (line.toLowerCase().startsWith("content-length:")) contentLength = Integer.parseInt(line.substring(15).trim());
+                String lower = line.toLowerCase();
+                if (lower.startsWith("content-length:")) contentLength = Integer.parseInt(line.substring(15).trim());
+                else if (lower.startsWith("accept-language:")) acceptLang = lower.substring(16).trim();
             }
+            String forced = new Prefs(c).s("language");
+            String lang = "en".equals(forced) || "fi".equals(forced) ? forced : acceptLang.startsWith("fi") ? "fi" : "en";
             byte[] body = new byte[Math.min(contentLength, 65536)];
             int read = 0;
             while (read < body.length) { int n = in.read(body, read, body.length - read); if (n < 0) break; read += n; }
@@ -71,7 +75,7 @@ public class WebServer {
             String method = parts[0], path = parts.length > 1 ? parts[1] : "/";
             String query = "";
             if (path.contains("?")) { query = path.substring(path.indexOf('?') + 1); path = path.substring(0, path.indexOf('?')); }
-            route(s.getOutputStream(), method, path, query, new String(body, 0, read, "UTF-8"));
+            route(s.getOutputStream(), method, path, query, new String(body, 0, read, "UTF-8"), lang);
             s.close();
         } catch (Exception e) {
             try { s.close(); } catch (IOException ignored) {}
@@ -90,8 +94,9 @@ public class WebServer {
         return b.toString("UTF-8");
     }
 
-    private void route(OutputStream out, String method, String path, String query, String body) throws IOException {
+    private void route(OutputStream out, String method, String path, String query, String body, String lang) throws IOException {
         Prefs p = new Prefs(c);
+        Context lc = L.ctx(c, lang);
         switch (path) {
             case "/api/status": send(out, 200, "application/json", status().toString()); return;
             case "/api/wake": service("wake"); send(out, 200, "application/json", "{\"ok\":true}"); return;
@@ -101,7 +106,7 @@ public class WebServer {
                 send(out, 200, "application/json", "{\"ok\":true}"); return;
             case "/api/sync": ImmichSync.syncNow(c); send(out, 200, "application/json", "{\"ok\":true}"); return;
         }
-        if (!p.b("webRemote")) { send(out, 404, "text/plain; charset=utf-8", "Selainetäohjaus ei ole päällä"); return; }
+        if (!p.b("webRemote")) { send(out, 404, "text/plain; charset=utf-8", lc.getString(R.string.web_disabled)); return; }
         if (path.equals("/set") && method.equals("POST")) {
             Map<String, String> form = parseForm(body);
             String oldUrl = p.shareUrl();
@@ -114,7 +119,7 @@ public class WebServer {
             out.write(("HTTP/1.1 303 See Other\r\nLocation: /?saved=1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
             return;
         }
-        if (path.equals("/")) { send(out, 200, "text/html; charset=utf-8", page(p, query.contains("saved=1"))); return; }
+        if (path.equals("/")) { send(out, 200, "text/html; charset=utf-8", page(p, query.contains("saved=1"), lc)); return; }
         send(out, 404, "text/plain", "404");
     }
 
@@ -159,11 +164,11 @@ public class WebServer {
         return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 
-    /** iOS-tyylinen asetussivu, rakennetaan samasta skeemasta kuin tabletin asetukset. */
-    private String page(Prefs p, boolean saved) {
+    /** iOS-style settings page, built from the same schema as the on-device settings. */
+    private String page(Prefs p, boolean saved, Context lc) {
         StringBuilder h = new StringBuilder();
         h.append("<!DOCTYPE html><html lang=fi><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>")
-         .append("<title>Kuvakehys</title><style>")
+         .append("<title>").append(esc(lc.getString(R.string.app_name))).append("</title><style>")
          .append("body{margin:0;font:17px -apple-system,BlinkMacSystemFont,'SF Pro Text',Segoe UI,Roboto,sans-serif;background:linear-gradient(160deg,#e9eefc,#f6eef5 60%,#eef6f2);min-height:100vh;color:#000}")
          .append(".w{max-width:720px;margin:0 auto;padding:28px 18px 80px}h1{font-size:34px;font-weight:700;margin:8px 4px 18px}")
          .append("h2{font-size:22px;font-weight:700;margin:30px 4px 10px;display:flex;align-items:center;gap:10px}")
@@ -180,25 +185,27 @@ public class WebServer {
          .append(".bar{position:sticky;bottom:16px;display:flex;gap:10px;justify-content:center;margin-top:28px;flex-wrap:wrap}")
          .append("button{font:600 17px inherit;border:0;border-radius:999px;padding:14px 22px;background:rgba(255,255,255,.75);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);box-shadow:0 6px 20px rgba(0,0,0,.1);color:#007aff;cursor:pointer}")
          .append("button.p{background:#007aff;color:#fff}.ok{background:#34c759;color:#fff;border-radius:16px;padding:12px 18px;margin-bottom:14px}")
-         .append(".st{font-size:15px;color:#3c3c43}</style></head><body><div class=w><h1>Kuvakehys</h1>");
-        if (saved) h.append("<div class=ok>Tallennettu ✓</div>");
+         .append(".st{font-size:15px;color:#3c3c43}</style></head><body><div class=w><h1>").append(esc(lc.getString(R.string.app_name))).append("</h1>");
+        if (saved) h.append("<div class=ok>").append(esc(lc.getString(R.string.web_saved))).append("</div>");
         h.append("<div class=card>")
-         .append(row("Näyttö", State.sleeping || !State.screenOn ? "Valmiustila" : "Päällä"))
-         .append(row("Immich", State.syncStatus))
-         .append(row("Liike nyt", String.format(java.util.Locale.US, "%.1f %% (raja %.1f %%)", State.lastScore, State.threshold)))
+         .append(row(lc.getString(R.string.st_screen), lc.getString(State.sleeping || !State.screenOn ? R.string.web_standby : R.string.web_on)))
+         .append(row("Immich", State.syncStatus == null ? lc.getString(R.string.sync_not_run) : State.syncStatus))
+         .append(row(lc.getString(R.string.motion_now), lc.getString(R.string.web_motion_line, State.lastScore, State.threshold)))
          .append("</div><div class=bar style='position:static;margin-top:14px'>")
-         .append(btn("/api/wake", "Herätä")).append(btn("/api/next", "Seuraava kuva")).append(btn("/api/sleep", "Valmiustilaan")).append(btn("/api/sync", "Päivitä kuvat"))
+         .append(btn("/api/wake", lc.getString(R.string.web_wake))).append(btn("/api/next", lc.getString(R.string.web_next)))
+         .append(btn("/api/sleep", lc.getString(R.string.web_sleep))).append(btn("/api/sync", lc.getString(R.string.web_sync)))
          .append("</div><form method=post action=/set>");
         for (Prefs.Section sec : Prefs.SECTIONS) {
             if (sec.groups.isEmpty()) continue;
             h.append("<h2><span class=ic style='background:#").append(String.format("%06X", sec.color & 0xFFFFFF)).append("'>")
-             .append(esc(sec.glyph)).append("</span>").append(esc(sec.title)).append("</h2>");
+             .append(esc(sec.glyph)).append("</span>").append(esc(L.str(lc, sec.title()))).append("</h2>");
             for (Prefs.Group g : sec.groups) {
-                if (g.header != null) h.append("<div class=hd>").append(esc(g.header)).append("</div>");
+                if (g.header != null) h.append("<div class=hd>").append(esc(L.str(lc, g.header))).append("</div>");
                 h.append("<div class=card>");
                 for (Prefs.Def d : g.defs) {
-                    h.append("<label class=row><span>").append(esc(d.title));
-                    if (d.subtitle != null) h.append("<br><span class=sub>").append(esc(d.subtitle)).append("</span>");
+                    h.append("<label class=row><span>").append(esc(L.str(lc, d.title())));
+                    String sub = L.str(lc, d.subtitle());
+                    if (!sub.isEmpty()) h.append("<br><span class=sub>").append(esc(sub)).append("</span>");
                     h.append("</span>");
                     switch (d.type) {
                         case BOOL:
@@ -208,9 +215,17 @@ public class WebServer {
                             h.append("<input type=range name=").append(d.key).append(" min=").append(d.min).append(" max=").append(d.max)
                              .append(" value=").append(p.i(d.key)).append(">");
                             break;
-                        case INT:
+                        case INT: {
+                            String unit = Prefs.UNIT_DAYS.equals(d.unit) ? lc.getString(R.string.unit_days) : Prefs.UNIT_HOUR.equals(d.unit) ? ":00" : d.unit;
                             h.append("<input type=number name=").append(d.key).append(" min=").append(d.min).append(" max=").append(d.max)
-                             .append(" value=").append(p.i(d.key)).append(">").append(d.unit != null ? "<span class=sub>" + esc(d.unit) + "</span>" : "");
+                             .append(" value=").append(p.i(d.key)).append(">").append(unit != null ? "<span class=sub>" + esc(unit) + "</span>" : "");
+                            break;
+                        }
+                        case CHOICE:
+                            h.append("<select name=").append(d.key).append(">");
+                            for (String o : d.choices) h.append("<option value=").append(o).append(o.equals(p.s(d.key)) ? " selected>" : ">")
+                                    .append(esc(L.str(lc, "choice_" + d.key + "_" + o))).append("</option>");
+                            h.append("</select>");
                             break;
                         default:
                             h.append("<input type=text name=").append(d.key).append(" value=\"").append(esc(p.s(d.key))).append("\">");
@@ -218,10 +233,10 @@ public class WebServer {
                     h.append("</label>");
                 }
                 h.append("</div>");
-                if (g.footer != null) h.append("<div class=ft>").append(esc(g.footer)).append("</div>");
+                if (g.footer != null) h.append("<div class=ft>").append(esc(L.str(lc, g.footer))).append("</div>");
             }
         }
-        h.append("<div class=bar><button class=p type=submit>Tallenna</button></div></form></div>")
+        h.append("<div class=bar><button class=p type=submit>").append(esc(lc.getString(R.string.web_save))).append("</button></div></form></div>")
          .append("<script>document.querySelectorAll('[data-a]').forEach(b=>b.onclick=e=>{e.preventDefault();fetch(b.dataset.a,{method:'POST'}).then(()=>setTimeout(()=>location.reload(),800))})</script>")
          .append("</body></html>");
         return h.toString();

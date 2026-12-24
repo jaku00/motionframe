@@ -49,7 +49,6 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
     public static final String ACTION_SLEEP = "fi.zukovits.kuvakehys.SLEEP";
     public static final String ACTION_NEXT = "fi.zukovits.kuvakehys.NEXT";
     static final long FADE_MS = 1400;
-    static final String[] WEEKDAYS = {"sunnuntai", "maanantai", "tiistai", "keskiviikko", "torstai", "perjantai", "lauantai"};
 
     private ImageView front, back;
     private TextView message, clock, date, weather, weatherDetail, infoLabel, badge;
@@ -63,7 +62,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
     private final Random rnd = new Random();
     private final Map<String, Boolean> portraitCache = new HashMap<>();
 
-    // valoanturi
+    // light sensor
     private SensorManager sm;
     private float luxAvg = -1;
     private float appliedBrightness = -1;
@@ -78,6 +77,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = new Prefs(this);
+        L.apply(this);
         Net.init(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                 | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
@@ -96,7 +96,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         applyKioskPolicies();
     }
 
-    // ---------------- Näkymä ----------------
+    // ---------------- Views ----------------
 
     private int dp(float v) { return Ui.dp(this, v); }
 
@@ -116,7 +116,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         back = newImage(); front = newImage();
         root.addView(back); root.addView(front);
 
-        // Kello-, sää- ja kalenteripaneeli (vasen alakulma)
+        // Clock, weather and calendar panel (bottom left)
         clockPanel = new LinearLayout(this);
         clockPanel.setOrientation(LinearLayout.VERTICAL);
         clockPanel.setBackground(Ui.darkGlass(this));
@@ -135,7 +135,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         cp.setMargins(dp(28), 0, 0, dp(28));
         root.addView(clockPanel, cp);
 
-        // Kuvan tiedot (oikea alakulma)
+        // Photo details (bottom right)
         infoPill = new FrameLayout(this);
         infoPill.setBackground(Ui.darkGlass(this));
         infoPill.setPadding(dp(22), dp(12), dp(22), dp(12));
@@ -146,7 +146,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         ip.setMargins(0, 0, dp(28), dp(28));
         root.addView(infoPill, ip);
 
-        // "Tänä päivänä" -merkki (vasen yläkulma)
+        // "On this day" badge (top left)
         badge = text(16, Ui.MEDIUM, Color.WHITE);
         badge.setBackground(Ui.darkGlass(this));
         badge.setPadding(dp(20), dp(11), dp(22), dp(11));
@@ -212,11 +212,12 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         } catch (Exception ignored) {}
     }
 
-    // ---------------- Elinkaari ----------------
+    // ---------------- Lifecycle ----------------
 
     @Override protected void onResume() {
         super.onResume();
         prefs = new Prefs(this);
+        L.apply(this);
         State.slideshowVisible = true;
         State.lastMotion = SystemClock.elapsedRealtime();
         State.lastLightChange = SystemClock.elapsedRealtime();
@@ -271,7 +272,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         next.run();
     }
 
-    /** Valmiustila: kuvat pois ja näyttö saa sammua. */
+    /** Standby: clear the photos and let the screen turn off. */
     private void enterSleep() {
         State.sleeping = true;
         h.removeCallbacks(next);
@@ -289,7 +290,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         index = 0;
     }
 
-    // ---------------- Kello, sää, kalenteri ----------------
+    // ---------------- Clock, weather, calendar ----------------
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -304,10 +305,10 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         List<String> evs = State.events;
         boolean showEvents = !prefs.s("calendarUrl").trim().isEmpty() && evs != null && !evs.isEmpty();
         Calendar c = Calendar.getInstance();
-        clock.setText(String.format(Locale.US, "%d.%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE)));
-        String wd = WEEKDAYS[c.get(Calendar.DAY_OF_WEEK) - 1];
-        date.setText(Character.toUpperCase(wd.charAt(0)) + wd.substring(1) + " " + c.get(Calendar.DAY_OF_MONTH) + ". "
-                + Meta.MONTHS_GEN[c.get(Calendar.MONTH)]);
+        Locale loc = getResources().getConfiguration().locale;
+        clock.setText(new java.text.SimpleDateFormat(getString(R.string.fmt_clock), loc).format(c.getTime()));
+        String today = new java.text.SimpleDateFormat(getString(R.string.fmt_today), loc).format(c.getTime());
+        date.setText(today.isEmpty() ? today : Character.toUpperCase(today.charAt(0)) + today.substring(1));
         clock.setVisibility(showClock ? View.VISIBLE : View.GONE);
         date.setVisibility(showClock ? View.VISIBLE : View.GONE);
         weather.setVisibility(showWeather ? View.VISIBLE : View.GONE);
@@ -335,7 +336,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         clockPanel.setVisibility(any && !State.sleeping ? View.VISIBLE : View.GONE);
     }
 
-    // ---------------- Kuvat ----------------
+    // ---------------- Photos ----------------
 
     private boolean isPortrait(File f) {
         Boolean p = portraitCache.get(f.getPath());
@@ -354,7 +355,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
             if (State.sleeping) return;
             if (playlist.isEmpty() || index >= playlist.size()) reloadPlaylist();
             if (playlist.isEmpty()) {
-                message.setText("Ei kuvia vielä\n\nImmich: " + State.syncStatus + "\n\nPidä sormea näytöllä hetken → asetukset");
+                message.setText(getString(R.string.no_photos, State.syncStatus == null ? getString(R.string.sync_not_run) : State.syncStatus));
                 h.postDelayed(this, 10000);
                 return;
             }
@@ -386,7 +387,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
                 DisplayMetrics dm = getResources().getDisplayMetrics();
                 int sw = dm.widthPixels, sh = dm.heightPixels;
                 if (b == null) return decode(a, sw, sh);
-                // Kaksi pystykuvaa rinnakkain
+                // Two portrait photos side by side
                 int gap = Ui.dp(SlideshowActivity.this, 6);
                 int half = (sw - gap) / 2;
                 Bitmap out = Bitmap.createBitmap(sw, sh, Bitmap.Config.RGB_565);
@@ -455,7 +456,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
             boolean zoomIn = rnd.nextBoolean();
             float from = zoomIn ? 1.0f : 1.12f, to = zoomIn ? 1.12f : 1.0f;
             v.setScaleX(from); v.setScaleY(from);
-            // erillinen animaatio skaalalle, jotta se ei katkaise häivytystä
+            // a separate animation for scale so it does not cut the fade
             android.animation.ObjectAnimator sx = android.animation.ObjectAnimator.ofFloat(v, "scaleX", from, to);
             android.animation.ObjectAnimator sy = android.animation.ObjectAnimator.ofFloat(v, "scaleY", from, to);
             android.animation.AnimatorSet set = new android.animation.AnimatorSet();
@@ -465,21 +466,21 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
             set.start();
         }
 
-        // Kuvan tiedot ja tänä päivänä -merkki
+        // Photo details and the on-this-day badge
         Meta ma = Meta.of(a), mb = b != null ? Meta.of(b) : null;
-        String label = ma.label();
-        if (mb != null) { String lb = mb.label(); if (!lb.isEmpty() && !lb.equals(label)) label = label.isEmpty() ? lb : label + "     |     " + lb; }
+        String label = ma.label(this);
+        if (mb != null) { String lb = mb.label(this); if (!lb.isEmpty() && !lb.equals(label)) label = label.isEmpty() ? lb : label + "     |     " + lb; }
         if (prefs.b("showInfo") && !label.isEmpty()) { infoLabel.setText(label); infoPill.setVisibility(View.VISIBLE); }
         else infoPill.setVisibility(View.GONE);
         int ya = Math.max(ma.yearsAgoToday(), mb != null ? mb.yearsAgoToday() : 0);
         if (prefs.b("onThisDay") && ya > 0) {
-            badge.setText("✦  Tänä päivänä " + ya + (ya == 1 ? " vuosi" : " vuotta") + " sitten");
+            badge.setText(getResources().getQuantityString(R.plurals.on_this_day, ya, ya));
             badge.setVisibility(View.VISIBLE);
         } else badge.setVisibility(View.GONE);
         updateWidgets();
     }
 
-    // ---------------- Automaattinen kirkkaus ----------------
+    // ---------------- Automatic brightness ----------------
 
     private void startBrightness() {
         sm.unregisterListener(this);

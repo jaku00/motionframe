@@ -20,14 +20,14 @@ import android.util.Log;
 import java.util.List;
 
 /**
- * Etupalvelu, joka pitaa kameraa auki (myos naytto sammuksissa), tunnistaa liikkeen
- * kuvaruutujen erotuksesta, herattaa nayton ja sammuttaa sen kun liiketta ei ole ollut.
+ * Foreground service that keeps the camera open (also with the screen off), detects motion from frame
+ * differences, wakes the screen and turns it off when there has been no motion.
  */
 public class MotionService extends Service {
-    static final String TAG = "Kuvakehys";
+    static final String TAG = "MotionFrame";
     static final int GRID_W = 32, GRID_H = 24;
-    static final long FRAME_INTERVAL_MS = 300;      // ~3 ruutua/s riittaa
-    static final long LIGHT_IGNORE_MS = 2500;       // ohita ruudut kuvanvaihdon/heraamisen jalkeen
+    static final long FRAME_INTERVAL_MS = 300;      // ~3 frames/s is enough
+    static final long LIGHT_IGNORE_MS = 2500;       // ignore frames after a photo change or wake-up
     static final long CHECK_INTERVAL_MS = 15000;
 
     private HandlerThread camThread;
@@ -60,7 +60,7 @@ public class MotionService extends Service {
         super.onCreate();
         prefs = new Prefs(this);
         pm = (PowerManager) getSystemService(POWER_SERVICE);
-        cpuLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Kuvakehys:cpu");
+        cpuLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MotionFrame:cpu");
         cpuLock.setReferenceCounted(false);
         cpuLock.acquire();
 
@@ -68,8 +68,8 @@ public class MotionService extends Service {
                 new Intent(this, SettingsActivity.class), PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = new Notification.Builder(this)
                 .setSmallIcon(android.R.drawable.ic_menu_camera)
-                .setContentTitle("Kuvakehys")
-                .setContentText("Liiketunnistus paalla")
+                .setContentTitle(getString(R.string.app_name))
+                .setContentText(L.s(this, R.string.notif_text))
                 .setContentIntent(pi)
                 .setOngoing(true)
                 .setPriority(Notification.PRIORITY_MIN)
@@ -77,20 +77,21 @@ public class MotionService extends Service {
         startForeground(1, n);
 
         mainHandler = new Handler();
-        camThread = new HandlerThread("kamera");
+        camThread = new HandlerThread("camera");
         camThread.start();
         camHandler = new Handler(camThread.getLooper());
         camHandler.post(openCamera);
         mainHandler.postDelayed(checker, CHECK_INTERVAL_MS);
-        // Käynnistyksessä: oletetaan liikettä, jotta näyttö pysyy hetken päällä
+        // On start, assume motion so the screen stays on for a while
         State.lastMotion = SystemClock.elapsedRealtime();
         instance = this;
         Net.init(this);
         ImmichSync.schedule(this);
-        netThread = new HandlerThread("verkko");
+        netThread = new HandlerThread("network");
         netThread.start();
         netHandler = new Handler(netThread.getLooper());
         netHandler.post(infoLoop);
+        netHandler.postDelayed(updateLoop, 60000);
         updateWebServer();
     }
 
@@ -107,9 +108,13 @@ public class MotionService extends Service {
         } else if ("sleep".equals(a)) {
             State.forceAwakeUntil = 0;
             goToSleep(this);
+        } else if ("checkUpdate".equals(a)) {
+            netHandler.removeCallbacks(updateLoop);
+            netHandler.post(updateLoop);
         } else if ("refreshInfo".equals(a)) {
             netHandler.removeCallbacks(infoLoop);
             netHandler.post(infoLoop);
+        netHandler.postDelayed(updateLoop, 60000);
             updateWebServer();
         }
         return START_STICKY;
@@ -126,7 +131,7 @@ public class MotionService extends Service {
         super.onDestroy();
     }
 
-    // ---------------- Kamera ----------------
+    // ---------------- Camera ----------------
 
     private final Runnable openCamera = new Runnable() {
         @Override public void run() {
@@ -170,8 +175,8 @@ public class MotionService extends Service {
                 camera.setPreviewCallbackWithBuffer(frameCallback);
                 camera.setErrorCallback(new Camera.ErrorCallback() {
                     @Override public void onError(int error, Camera c) {
-                        Log.w(TAG, "kameravirhe " + error);
-                        State.cameraStatus = "virhe " + error + ", kaynnistetaan uudelleen";
+                        Log.w(TAG, "camera error " + error);
+                        State.cameraStatus = L.s(MotionService.this, R.string.cam_error, error);
                         camHandler.post(closeCamera);
                         camHandler.postDelayed(openCamera, 3000);
                     }
@@ -179,10 +184,10 @@ public class MotionService extends Service {
                 camera.startPreview();
                 prevGrid = null;
                 cameraErrors = 0;
-                State.cameraStatus = "käynnissä (" + prevW + "x" + prevH + ", kamera " + id + ")";
+                State.cameraStatus = L.s(MotionService.this, R.string.cam_running, prevW, prevH, id);
             } catch (Exception e) {
-                Log.e(TAG, "kameran avaus epaonnistui", e);
-                State.cameraStatus = "ei saatu auki: " + e.getMessage();
+                Log.e(TAG, "opening the camera failed", e);
+                State.cameraStatus = L.s(MotionService.this, R.string.cam_failed, e.getMessage());
                 closeCamera.run();
                 cameraErrors++;
                 camHandler.postDelayed(this, Math.min(60000, 3000L * cameraErrors));
@@ -215,7 +220,7 @@ public class MotionService extends Service {
         }
     };
 
-    /** Pienennetaan Y-kanava ruudukoksi, normalisoidaan kirkkaus ja verrataan edelliseen. */
+    /** Downscale the Y channel to a grid, normalize brightness and compare with the previous frame. */
     private void analyze(byte[] nv21, long now) {
         float[] grid = new float[GRID_W * GRID_H];
         int cellW = prevW / GRID_W, cellH = prevH / GRID_H;
@@ -238,7 +243,7 @@ public class MotionService extends Service {
         }
         float mean = total / grid.length;
         if (mean < 1f) mean = 1f;
-        // Normalisoidaan suhteessa keskikirkkauteen -> automaattivalotus ja nayton valo eivat laukaise
+        // Normalize against mean brightness so auto exposure and the screen's own light do not trigger
         for (int i = 0; i < grid.length; i++) grid[i] = grid[i] * 100f / mean;
 
         float[] prev = prevGrid;
@@ -247,8 +252,8 @@ public class MotionService extends Service {
         if (now - State.lastLightChange < LIGHT_IGNORE_MS) { consecutiveHits = 0; return; }
 
         int sens = prefs.sensitivity();                 // 1..10
-        float pixelThr = 40f - sens * 3f;               // 37 .. 10 (% keskiarvosta)
-        float areaThr = 6.0f - sens * 0.5f;             // 5.5% .. 1.0% ruuduista
+        float pixelThr = 40f - sens * 3f;               // 37 .. 10 (% of the mean)
+        float areaThr = 6.0f - sens * 0.5f;             // 5.5% .. 1.0% of cells
         int changed = 0;
         for (int i = 0; i < grid.length; i++) {
             if (Math.abs(grid[i] - prev[i]) > pixelThr) changed++;
@@ -258,7 +263,7 @@ public class MotionService extends Service {
         State.threshold = areaThr;
         if (score >= areaThr) {
             consecutiveHits++;
-            if (consecutiveHits >= 2) {   // kaksi perakkaista osumaa -> vahemman vaaria herateita
+            if (consecutiveHits >= 2) {   // two consecutive hits -> fewer false wake-ups
                 consecutiveHits = 0;
                 onMotion(now);
             }
@@ -268,7 +273,7 @@ public class MotionService extends Service {
     }
 
     private void onMotion(long now) {
-        if (prefs.isNight() && now > State.forceAwakeUntil) return;   // yöllä liike ei herätä
+        if (prefs.isNight() && now > State.forceAwakeUntil) return;   // at night motion does not wake
         State.lastMotion = now;
         if (now - lastHaMotion > 30000) { lastHaMotion = now; haEvent(this, "motion"); }
         if (!pm.isInteractive() || !State.slideshowVisible || State.sleeping) {
@@ -276,7 +281,7 @@ public class MotionService extends Service {
         }
     }
 
-    /** Lähettää tapahtuman Home Assistantin webhookiin. */
+    /** Send an event to the Home Assistant webhook. */
     static void haEvent(Context c, final String event) {
         final MotionService s = instance;
         if (s == null) return;
@@ -285,9 +290,22 @@ public class MotionService extends Service {
         if (!p.b("haEnabled") || url.isEmpty()) return;
         s.netHandler.post(new Runnable() { @Override public void run() {
             try {
-                Net.postJson(url, "{\"event\":\"" + event + "\",\"device\":\"Kuvakehys\",\"images\":" + State.imageCount + "}");
+                Net.postJson(url, "{\"event\":\"" + event + "\",\"device\":\"" + p.s("deviceName").replace("\"", "") + "\",\"images\":" + State.imageCount + "}");
             } catch (Exception e) { Log.w(TAG, "HA webhook: " + e.getMessage()); }
         }});
+    }
+
+    private final Runnable updateLoop = new Runnable() {
+        @Override public void run() {
+            Updater.check(MotionService.this);
+            netHandler.postDelayed(this, prefs.i("updateHours") * 3600000L);
+        }
+    };
+
+    /** Used by the settings screen buttons. */
+    static void runOnNet(Runnable r) {
+        MotionService s = instance;
+        if (s != null) s.netHandler.post(r); else new Thread(r).start();
     }
 
     private final Runnable infoLoop = new Runnable() {
@@ -308,13 +326,13 @@ public class MotionService extends Service {
         }
     }
 
-    // ---------------- Naytto ----------------
+    // ---------------- Screen ----------------
 
     @SuppressWarnings("deprecation")
     private void wakeUp() {
         State.lastLightChange = SystemClock.elapsedRealtime();
         PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK
-                | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "Kuvakehys:wake");
+                | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "MotionFrame:wake");
         wl.acquire(5000);
         Intent i = new Intent(this, SlideshowActivity.class);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
@@ -336,7 +354,7 @@ public class MotionService extends Service {
         }
     };
 
-    /** Sammuttaa nayton. Laitehallinnan (device owner/admin) kanssa lockNow, muuten nakyma vapauttaa naytto-lukon. */
+    /** Turn the screen off: lockNow with device owner/admin, otherwise the activity releases its keep-screen-on flag. */
     public static void goToSleep(Context c) {
         DevicePolicyManager dpm = (DevicePolicyManager) c.getSystemService(DEVICE_POLICY_SERVICE);
         ComponentName admin = new ComponentName(c, AdminReceiver.class);

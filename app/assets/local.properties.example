@@ -1,7 +1,10 @@
-# Kopioi nimelle local.properties ja täytä. Tiedosto ei mene gitiin.
-shareUrl=http://IMMICH-PALVELIN:2283/share/JAKOAVAIN
+# Copy to local.properties and fill in. The file is not in git.
+# Values become the defaults of a locally built APK and are stored as settings on first start.
+shareUrl=http://IMMICH-SERVER:2283/share/SHARE-KEY
 #placeName=Helsinki
 #lat=60.1699
 #lon=24.9384
 #calendarUrl=
 #haWebhook=
+#updateUrl=
+#deviceName=Living room

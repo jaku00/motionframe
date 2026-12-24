@@ -2,5 +2,8 @@ app/build/
 *.keystore
 *.jks
 *.apk
+!tests/**/*.apk
 sdk/
 app/assets/local.properties
+scripts/windows/logs/
+scripts/windows/platform-tools/
