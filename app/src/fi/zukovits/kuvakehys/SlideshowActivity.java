@@ -86,6 +86,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
                 | WindowManager.LayoutParams.FLAG_FULLSCREEN);
         sm = (SensorManager) getSystemService(SENSOR_SERVICE);
         buildUi();
+        showUpdatedBadge();
 
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
                 || checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
@@ -94,6 +95,25 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
             MotionService.start(this);
         }
         applyKioskPolicies();
+    }
+
+    /** After an over-the-air update, show "Updated to version X" for 30 seconds. */
+    private void showUpdatedBadge() {
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            int seen = prefs.raw().getInt("lastVersionCode", 0);
+            prefs.put("lastVersionCode", pi.versionCode);
+            if (seen >= pi.versionCode || pi.lastUpdateTime <= pi.firstInstallTime) return;
+            TextView t = text(18, Ui.MEDIUM, Color.WHITE);
+            t.setText(getString(R.string.updated_to, pi.versionName));
+            t.setBackground(Ui.darkGlass(this));
+            t.setPadding(dp(24), dp(14), dp(24), dp(14));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            lp.topMargin = dp(28);
+            final android.view.ViewGroup content = (android.view.ViewGroup) findViewById(android.R.id.content);
+            content.addView(t, lp);
+            t.postDelayed(() -> t.animate().alpha(0f).setDuration(800).withEndAction(() -> content.removeView(t)), 30000);
+        } catch (Exception ignored) {}
     }
 
     // ---------------- Views ----------------

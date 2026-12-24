@@ -155,6 +155,7 @@
     <string name="upd_none">ei uutta versiota – tarkista ensin</string>
     <string name="upd_server_v">Palvelimella</string>
     <string name="upd_unknown_app">%s · palvelimella ei ole tätä sovellusta</string>
+    <string name="updated_to">Päivitetty versioon %s</string>
     <string name="upd_uptodate">%s · ajan tasalla</string>
     <string name="upd_version">Versio</string>
     <string name="web_disabled">Selainetäohjaus ei ole päällä</string>

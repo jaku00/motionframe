@@ -155,6 +155,7 @@
     <string name="upd_none">no new version – check first</string>
     <string name="upd_server_v">On the server</string>
     <string name="upd_unknown_app">%s · the server does not have this app</string>
+    <string name="updated_to">Updated to version %s</string>
     <string name="upd_uptodate">%s · up to date</string>
     <string name="upd_version">Version</string>
     <string name="web_disabled">Web remote is turned off</string>

@@ -46,6 +46,10 @@ public final class Updater {
     static String base(Prefs p) {
         String u = p.s("updateUrl").trim();
         while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        // Some keyboards type ':' instead of '.' in numbers: 192:168:1:10:8090 -> 192.168.1.10:8090
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d{1,3})[:,](\\d{1,3})[:,](\\d{1,3})[:,](\\d{1,3})").matcher(u);
+        if (m.find()) u = u.substring(0, m.start()) + m.group(1) + "." + m.group(2) + "." + m.group(3) + "." + m.group(4) + u.substring(m.end());
+        u = u.replace(" ", "");
         if (!u.isEmpty() && !u.startsWith("http")) u = "http://" + u;
         return u;
     }
