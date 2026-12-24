@@ -49,5 +49,27 @@ public final class L {
         return id == 0 ? "" : c.getString(id);
     }
 
+    /** Label of a CHOICE option. Countries use the system's own country names in the current language. */
+    public static String choice(Context c, String key, String opt) {
+        if (key.equals("country") && !opt.equals("auto"))
+            return new Locale("", opt).getDisplayCountry(c.getResources().getConfiguration().locale);
+        return str(c, "choice_" + key + "_" + opt);
+    }
+
+    /** Greeting of a theme in the given context's language: format args, "@zodiac_N" and "@country" are resolved. */
+    public static String greeting(Context c, Holidays.Theme t) {
+        if (t == null || t.greet == null) return null;
+        String f = str(c, t.greet);
+        if (f.isEmpty()) return null;
+        Object[] a = t.args.clone();
+        for (int i = 0; i < a.length; i++) {
+            if (!(a[i] instanceof String)) continue;
+            String v = (String) a[i];
+            if (v.equals("@country")) a[i] = new Locale("", t.country).getDisplayCountry(c.getResources().getConfiguration().locale);
+            else if (v.startsWith("@")) a[i] = str(c, v.substring(1));
+        }
+        try { return String.format(c.getResources().getConfiguration().locale, f, a); } catch (Exception e) { return f; }
+    }
+
     public static String s(Context c, int id, Object... args) { return ctx(c).getString(id, args); }
 }

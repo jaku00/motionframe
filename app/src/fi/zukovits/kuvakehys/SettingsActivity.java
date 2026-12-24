@@ -198,6 +198,7 @@ public class SettingsActivity extends Activity {
         if (id.equals("home")) homeInfo();
         if (id.equals("system")) systemCards();
         if (id.equals("updates")) updateCards();
+        if (id.equals("themes")) themeCards();
 
         for (Prefs.Group g : sec.groups) {
             LinearLayout card = group(res(g.header), res(g.footer));
@@ -265,15 +266,27 @@ public class SettingsActivity extends Activity {
         return v.isEmpty() ? null : v;
     }
 
-    /** iOS-style segmented control for a CHOICE setting. */
+    /** iOS-style segmented control for a CHOICE setting; a list for long choices (country). */
     private View choiceRow(final Prefs.Def d) {
         LinearLayout row = baseRow(L.str(this, d.title()), res(d.subtitle()));
+        if (d.choices.length > 4) {
+            String cur = prefs.s(d.key);
+            String shown = L.choice(this, d.key, cur);
+            if (d.key.equals("country") && cur.equals("auto")) {
+                String cc = Holidays.country(prefs);
+                if (!cc.isEmpty()) shown += " (" + L.choice(this, "country", cc) + ")";
+            }
+            TextView v = label(shown + "  \u203A", 17, Ui.REGULAR, Ui.SECONDARY);
+            row.addView(v);
+            row.setOnClickListener(new View.OnClickListener() { public void onClick(View x) { pickChoice(d); } });
+            return row;
+        }
         LinearLayout seg = new LinearLayout(this);
         seg.setBackground(Ui.round(Ui.FILL, dp(9), 0, 0));
         seg.setPadding(dp(2), dp(2), dp(2), dp(2));
         String cur = prefs.s(d.key);
         for (final String opt : d.choices) {
-            TextView b = label(L.str(this, "choice_" + d.key + "_" + opt), 14, opt.equals(cur) ? Ui.MEDIUM : Ui.REGULAR, Ui.LABEL);
+            TextView b = label(L.choice(this, d.key, opt), 14, opt.equals(cur) ? Ui.MEDIUM : Ui.REGULAR, Ui.LABEL);
             b.setGravity(Gravity.CENTER);
             b.setPadding(dp(14), dp(6), dp(14), dp(6));
             if (opt.equals(cur)) { b.setBackground(Ui.round(Color.WHITE, dp(7), 0, 0)); b.setElevation(dp(1)); }
@@ -515,6 +528,64 @@ public class SettingsActivity extends Activity {
                 final Context app = getApplicationContext();
                 if (!Updater.available(app)) { Updater.status = getString(R.string.upd_none); return; }
                 new Thread(new Runnable() { public void run() { Updater.install(app); } }).start();
+            } });
+    }
+
+    /** Choice from a long list: auto first, the rest sorted by the shown name. */
+    private void pickChoice(final Prefs.Def d) {
+        final java.util.List<String> opts = new java.util.ArrayList<>(java.util.Arrays.asList(d.choices));
+        final java.text.Collator col = java.text.Collator.getInstance(getResources().getConfiguration().locale);
+        java.util.Collections.sort(opts, new java.util.Comparator<String>() {
+            public int compare(String a, String b) {
+                if (a.equals("auto")) return -1;
+                if (b.equals("auto")) return 1;
+                return col.compare(L.choice(SettingsActivity.this, d.key, a), L.choice(SettingsActivity.this, d.key, b));
+            }
+        });
+        String[] names = new String[opts.size()];
+        int checked = 0;
+        for (int i = 0; i < names.length; i++) { names[i] = L.choice(this, d.key, opts.get(i)); if (opts.get(i).equals(prefs.s(d.key))) checked = i; }
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle(L.str(this, d.title()))
+                .setSingleChoiceItems(names, checked, new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface dlg, int which) {
+                        prefs.put(d.key, opts.get(which));
+                        sideEffects(d.key);
+                        dlg.dismiss();
+                        showSection(current);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void themeCards() {
+        LinearLayout card = group(getString(R.string.th_today), null);
+        final TextView today = valueRow(card, getString(R.string.th_today_theme), false);
+        final TextView next = valueRow(card, getString(R.string.th_next_show), true);
+        live.add(new Runnable() { public void run() {
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            Holidays.Rules r = Holidays.rules(prefs, SettingsActivity.this);
+            Holidays.Theme t = Holidays.pick(r, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH), c.get(java.util.Calendar.HOUR_OF_DAY));
+            Holidays.Theme s = Holidays.seasonal(r, c.get(java.util.Calendar.MONTH) + 1);
+            today.setText(!prefs.b("themesOn") ? getString(R.string.st_off)
+                    : t != null ? L.str(SettingsActivity.this, "th_" + t.id) : s != null ? L.str(SettingsActivity.this, "th_" + s.id) + " · " + getString(R.string.th_every3h) : "–");
+            next.setText(!prefs.b("themesOn") ? "–" : State.nextThemeText == null ? "–" : State.nextThemeText);
+        }});
+        LinearLayout act = group(null, null);
+        actionRow(act, getString(R.string.th_show_now), Prefs.PURPLE, false, new View.OnClickListener() {
+            public void onClick(View v) { State.pendingTheme = ""; finish(); } });
+        actionRow(act, getString(R.string.th_preview), Prefs.PURPLE, true, new View.OnClickListener() {
+            public void onClick(View v) {
+                final String[] ids = Holidays.PREVIEWS;
+                String[] names = new String[ids.length];
+                for (int i = 0; i < ids.length; i++) names[i] = L.str(SettingsActivity.this, "th_" + ids[i]);
+                new android.app.AlertDialog.Builder(SettingsActivity.this, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                        .setTitle(getString(R.string.th_preview))
+                        .setItems(names, new android.content.DialogInterface.OnClickListener() {
+                            public void onClick(android.content.DialogInterface dlg, int which) { State.pendingTheme = ids[which]; finish(); }
+                        })
+                        .show();
             } });
     }
 

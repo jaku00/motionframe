@@ -48,12 +48,15 @@ import java.util.Random;
 public class SlideshowActivity extends Activity implements SensorEventListener {
     public static final String ACTION_SLEEP = "fi.zukovits.kuvakehys.SLEEP";
     public static final String ACTION_NEXT = "fi.zukovits.kuvakehys.NEXT";
+    /** Play a theme now; extra "id" = theme id, empty or missing = today's theme. */
+    public static final String ACTION_THEME = "fi.zukovits.kuvakehys.THEME";
     static final long FADE_MS = 1400;
 
     private ImageView front, back;
     private TextView message, clock, date, weather, weatherDetail, infoLabel, badge;
     private LinearLayout clockPanel, eventsBox;
     private FrameLayout infoPill;
+    private ThemeView themeView;
     private final Handler h = new Handler();
     private List<File> playlist = new ArrayList<>();
     private int index = 0;
@@ -71,6 +74,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         @Override public void onReceive(Context c, Intent i) {
             if (ACTION_SLEEP.equals(i.getAction())) enterSleep();
             else if (ACTION_NEXT.equals(i.getAction()) && !State.sleeping) { h.removeCallbacks(next); next.run(); }
+            else if (ACTION_THEME.equals(i.getAction()) && !State.sleeping) playTheme(i.getStringExtra("id"));
         }
     };
 
@@ -179,6 +183,26 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         message.setLineSpacing(0, 1.3f);
         root.addView(message, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
+        // Theme animations on top of everything (does not take touches)
+        themeView = new ThemeView(this);
+        root.addView(themeView, new FrameLayout.LayoutParams(-1, -1));
+
+        // Tap the clock panel: play today's theme; long press opens the settings as elsewhere
+        clockPanel.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                if (!prefs.b("tapTheme") || !prefs.b("themesOn")) return false;   // falls through to the root handler
+                long now = SystemClock.elapsedRealtime();
+                State.lastMotion = now;
+                State.forceAwakeUntil = now + 5 * 60000L;
+                if (e.getAction() == MotionEvent.ACTION_DOWN) { touchDownAt = now; h.postDelayed(openSettings, 1200); }
+                else if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
+                    h.removeCallbacks(openSettings);
+                    if (e.getAction() == MotionEvent.ACTION_UP && now - touchDownAt < 1200 && !State.sleeping) playTheme("");
+                }
+                return true;
+            }
+        });
+
         infoPill.setVisibility(View.GONE);
         badge.setVisibility(View.GONE);
 
@@ -245,6 +269,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         IntentFilter f = new IntentFilter(ACTION_SLEEP);
         f.addAction(ACTION_NEXT);
+        f.addAction(ACTION_THEME);
         registerReceiver(receiver, f);
         hideSystemUi();
         startBrightness();
@@ -252,6 +277,12 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         reloadPlaylist();
         h.removeCallbacks(next);
         next.run();
+        scheduleThemes();
+        if (State.pendingTheme != null) {
+            final String id = State.pendingTheme;
+            State.pendingTheme = null;
+            h.postDelayed(new Runnable() { public void run() { playTheme(id); } }, 1200);
+        } else catchUpTheme();
     }
 
     @Override protected void onNewIntent(Intent i) {
@@ -265,6 +296,8 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         sm.unregisterListener(this);
         h.removeCallbacksAndMessages(null);
         front.animate().cancel(); back.animate().cancel();
+        themeView.stop();
+        themeView.setAmbientSnow(false);
         super.onPause();
     }
 
@@ -290,6 +323,8 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         reloadPlaylist();
         h.removeCallbacks(next);
         next.run();
+        scheduleThemes();
+        catchUpTheme();
     }
 
     /** Standby: clear the photos and let the screen turn off. */
@@ -301,6 +336,10 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         message.setText("");
         infoPill.setVisibility(View.GONE); badge.setVisibility(View.GONE); clockPanel.setVisibility(View.GONE);
         sm.unregisterListener(this);
+        themeView.stop();
+        themeView.setAmbientSnow(false);
+        h.removeCallbacks(themeSlot);
+        h.removeCallbacks(midnight);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setBrightness(0.01f);
     }
@@ -354,6 +393,141 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         }
         boolean any = showClock || showWeather || showEvents;
         clockPanel.setVisibility(any && !State.sleeping ? View.VISIBLE : View.GONE);
+        // Real snowfall outside -> a light snowfall on screen (Open-Meteo codes 71-77 snow, 85-86 snow showers)
+        int wc = State.weatherCode;
+        boolean snowing = (wc >= 71 && wc <= 77) || wc == 85 || wc == 86;
+        themeView.setAmbientSnow(!State.sleeping && prefs.b("themesOn") && prefs.b("realSnow") && prefs.b("weather") && snowing);
+        updateObstacle();
+    }
+
+    // ---------------- Themes ----------------
+
+    /** Length of a theme slot in ms, or 0 when themes only play on wake. */
+    private long slotMs() {
+        String f = prefs.s("themeFreq");
+        return f.equals("half") ? 30 * 60000L : f.equals("wake") ? 0 : 60 * 60000L;
+    }
+
+    /** Start (ms) of the slot that contains t. Slots follow the local clock (full hours / half hours). */
+    private long slotStart(long t, long len) {
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(t);
+        c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0);
+        int m = c.get(Calendar.MINUTE);
+        c.set(Calendar.MINUTE, len == 30 * 60000L ? (m >= 30 ? 30 : 0) : 0);
+        return c.getTimeInMillis();
+    }
+
+    private void scheduleThemes() {
+        h.removeCallbacks(themeSlot);
+        h.removeCallbacks(midnight);
+        if (!prefs.b("themesOn")) { State.nextThemeText = null; return; }
+        long now = System.currentTimeMillis(), len = slotMs();
+        if (len > 0) {
+            long nextSlot = slotStart(now, len) + len;
+            h.postDelayed(themeSlot, nextSlot - now + 300);
+            State.nextThemeText = new java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(new java.util.Date(nextSlot));
+        } else State.nextThemeText = getString(R.string.choice_themeFreq_wake);
+        // New Year's Eve: countdown from 23:59:50, whatever the slot setting
+        Calendar c = Calendar.getInstance();
+        if (prefs.b("thNewYear") && c.get(Calendar.MONTH) == Calendar.DECEMBER && c.get(Calendar.DAY_OF_MONTH) == 31) {
+            Calendar t = (Calendar) c.clone();
+            t.set(Calendar.HOUR_OF_DAY, 23); t.set(Calendar.MINUTE, 59); t.set(Calendar.SECOND, 50); t.set(Calendar.MILLISECOND, 0);
+            long d = t.getTimeInMillis() - now;
+            if (d > 0) h.postDelayed(midnight, d);
+        }
+        scheduleNewYearWake();
+    }
+
+    /** Wakes the screen shortly before midnight on New Year's Eve, so the countdown is seen even if the room was quiet. */
+    private void scheduleNewYearWake() {
+        try {
+            android.app.AlarmManager am = (android.app.AlarmManager) getSystemService(ALARM_SERVICE);
+            android.app.PendingIntent pi = android.app.PendingIntent.getService(this, 31,
+                    new Intent(this, MotionService.class).setAction("wake"), android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+            Calendar c = Calendar.getInstance();
+            Calendar t = (Calendar) c.clone();
+            t.set(Calendar.MONTH, Calendar.DECEMBER); t.set(Calendar.DAY_OF_MONTH, 31);
+            t.set(Calendar.HOUR_OF_DAY, 23); t.set(Calendar.MINUTE, 59); t.set(Calendar.SECOND, 25); t.set(Calendar.MILLISECOND, 0);
+            if (!prefs.b("themesOn") || !prefs.b("thNewYear") || t.getTimeInMillis() < c.getTimeInMillis()) { am.cancel(pi); return; }
+            am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, t.getTimeInMillis(), pi);
+        } catch (Exception ignored) {}
+    }
+
+    private final Runnable themeSlot = new Runnable() {
+        @Override public void run() {
+            long len = slotMs();
+            if (len > 0) slotTheme(slotStart(System.currentTimeMillis(), len));
+            scheduleThemes();
+        }
+    };
+
+    private final Runnable midnight = new Runnable() {
+        @Override public void run() {
+            if (State.sleeping) return;
+            Calendar c = Calendar.getInstance();
+            Holidays.Theme t = Holidays.preview("midnight", Holidays.rules(prefs, SlideshowActivity.this), c.get(Calendar.YEAR));
+            // the midnight show also covers the 00:00 slot
+            State.lastThemeSlot = c.getTimeInMillis() + 60000L;
+            show(t, 80);
+        }
+    };
+
+    /** After waking: play the theme of the current slot if it was missed while the screen was off. */
+    private void catchUpTheme() {
+        if (!prefs.b("themesOn") || State.sleeping) return;
+        long now = System.currentTimeMillis(), len = slotMs();
+        if (len == 0) {   // "on wake": at most once every 10 minutes
+            if (now - State.lastThemeSlot > 10 * 60000L) {
+                State.lastThemeSlot = now;
+                h.postDelayed(new Runnable() { public void run() { playSlotTheme(false); } }, 2500);
+            }
+            return;
+        }
+        final long slot = slotStart(now, len);
+        if (State.lastThemeSlot < slot) h.postDelayed(new Runnable() { public void run() { slotTheme(slot); } }, 2500);
+    }
+
+    private void slotTheme(long slot) {
+        if (State.sleeping || State.lastThemeSlot >= slot) return;
+        State.lastThemeSlot = slot;
+        if (prefs.isNight() && SystemClock.elapsedRealtime() > State.forceAwakeUntil) return;   // quiet at night
+        playSlotTheme(false);
+    }
+
+    /** Today's holiday, else the season (every third hour unless forced), else nothing. */
+    private void playSlotTheme(boolean forced) {
+        Calendar c = Calendar.getInstance();
+        Holidays.Rules r = Holidays.rules(prefs, this);
+        int y = c.get(Calendar.YEAR), m = c.get(Calendar.MONTH) + 1, d = c.get(Calendar.DAY_OF_MONTH), hr = c.get(Calendar.HOUR_OF_DAY);
+        Holidays.Theme t = Holidays.pick(r, y, m, d, hr);
+        if (t == null) {
+            boolean seasonHour = hr % 3 == 0 && c.get(Calendar.MINUTE) < 30;
+            if (forced || seasonHour || slotMs() == 0) t = forced ? Holidays.seasonal(seasonRules(r), m) : Holidays.seasonal(r, m);
+        }
+        if (t != null) show(t, prefs.i("themeSeconds"));
+    }
+
+    private Holidays.Rules seasonRules(Holidays.Rules r) { r.seasonal = true; return r; }
+
+    /** Play now: "" or null = today's theme (or the season), otherwise a preview id. */
+    private void playTheme(String id) {
+        if (id == null || id.isEmpty()) { playSlotTheme(true); return; }
+        Calendar c = Calendar.getInstance();
+        show(Holidays.preview(id, Holidays.rules(prefs, this), c.get(Calendar.YEAR)), id.equals("midnight") ? 40 : prefs.i("themeSeconds"));
+    }
+
+    private void show(Holidays.Theme t, int seconds) {
+        if (t == null || themeView.getWidth() == 0) return;
+        updateObstacle();
+        themeView.bringToFront();
+        themeView.play(t, L.greeting(this, t), t.native_, seconds, prefs.i("themeDensity"));
+    }
+
+    private void updateObstacle() {
+        if (clockPanel.getVisibility() == View.VISIBLE && clockPanel.getWidth() > 0)
+            themeView.setObstacle(new android.graphics.RectF(clockPanel.getLeft(), clockPanel.getTop(), clockPanel.getRight(), clockPanel.getBottom()));
+        else themeView.setObstacle(null);
     }
 
     // ---------------- Photos ----------------
@@ -459,7 +633,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         front.setAlpha(0f);
         front.setScaleX(1f); front.setScaleY(1f);
         front.bringToFront();
-        clockPanel.bringToFront(); infoPill.bringToFront(); badge.bringToFront(); message.bringToFront();
+        clockPanel.bringToFront(); infoPill.bringToFront(); badge.bringToFront(); message.bringToFront(); themeView.bringToFront();
 
         front.animate().alpha(1f).setDuration(FADE_MS).setListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator an) {

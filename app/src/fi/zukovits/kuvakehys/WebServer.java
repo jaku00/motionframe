@@ -105,6 +105,12 @@ public class WebServer {
                 c.sendBroadcast(new Intent(SlideshowActivity.ACTION_NEXT).setPackage(c.getPackageName()));
                 send(out, 200, "application/json", "{\"ok\":true}"); return;
             case "/api/sync": ImmichSync.syncNow(c); send(out, 200, "application/json", "{\"ok\":true}"); return;
+            case "/api/theme": {   // ?id=<theme> for a preview; without id today's theme
+                String id = "";
+                for (String kv : query.split("&")) if (kv.startsWith("id=")) id = kv.substring(3).replaceAll("[^a-z]", "");
+                c.sendBroadcast(new Intent(SlideshowActivity.ACTION_THEME).setPackage(c.getPackageName()).putExtra("id", id));
+                send(out, 200, "application/json", "{\"ok\":true}"); return;
+            }
         }
         if (!p.b("webRemote")) { send(out, 404, "text/plain; charset=utf-8", lc.getString(R.string.web_disabled)); return; }
         if (path.equals("/set") && method.equals("POST")) {
@@ -194,6 +200,7 @@ public class WebServer {
          .append("</div><div class=bar style='position:static;margin-top:14px'>")
          .append(btn("/api/wake", lc.getString(R.string.web_wake))).append(btn("/api/next", lc.getString(R.string.web_next)))
          .append(btn("/api/sleep", lc.getString(R.string.web_sleep))).append(btn("/api/sync", lc.getString(R.string.web_sync)))
+         .append(btn("/api/theme", lc.getString(R.string.web_theme)))
          .append("</div><form method=post action=/set>");
         for (Prefs.Section sec : Prefs.SECTIONS) {
             if (sec.groups.isEmpty()) continue;
@@ -224,7 +231,7 @@ public class WebServer {
                         case CHOICE:
                             h.append("<select name=").append(d.key).append(">");
                             for (String o : d.choices) h.append("<option value=").append(o).append(o.equals(p.s(d.key)) ? " selected>" : ">")
-                                    .append(esc(L.str(lc, "choice_" + d.key + "_" + o))).append("</option>");
+                                    .append(esc(L.choice(lc, d.key, o))).append("</option>");
                             h.append("</select>");
                             break;
                         default:

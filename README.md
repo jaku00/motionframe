@@ -25,6 +25,15 @@ with a camera.
 - Photo details: date, place and people (from Immich metadata)
 - Clock, date, **weather** (Open-Meteo) and **calendar** (iCal) on a glass panel
 
+**Themes**
+- A short animation over the photos on the hour (or every 30 min, or on wake), drawn in code: no GIFs or videos
+- Holidays by country: New Year with a midnight countdown, Christmas with snow that settles and Santa's sleigh,
+  Valentine's Day, Easter, Halloween, national days with the country's waving flag, and local traditions such as
+  Midsummer, May Day, Thanksgiving, Bonfire Night, St Patrick's Day, carnival, Día de Muertos and Lunar New Year
+- Religious festivals: Diwali, Holi, Hanukkah (tonight's number of candles) and Eid al-Fitr
+- Birthdays (with age) and your own days
+- Seasons (northern or southern hemisphere from the location) and a light snowfall while it really snows outside
+
 **Motion and screen**
 - Motion detection with the front camera, also while the screen is off (brightness-normalized frame difference,
   so light changes alone do not trigger it)
@@ -135,6 +144,7 @@ MotionFrame sends events to a webhook and accepts commands over HTTP (default po
 | `/api/sleep` | Standby |
 | `/api/next` | Next photo |
 | `/api/sync` | Refresh photos from Immich |
+| `/api/theme` | Play today's theme; `?id=<theme>` plays a preview (e.g. `newyear`, `christmas`, `birthday`) |
 
 Example: use the tablet as a motion sensor and wake it with the doorbell.
 
@@ -168,6 +178,29 @@ automation:
 ```
 
 Webhook address for the tablet settings: `http://HOMEASSISTANT:8123/api/webhook/motionframe`
+
+## Themes
+
+*Settings → Themes.* The country (automatic from the device region) decides which local holidays and national day
+are shown; *Holidays of all cultures* shows the others too. When the screen is asleep at the full hour, the
+animation plays when someone comes in during the same hour. Nothing plays during the night schedule, except the
+New Year countdown: the tablet wakes itself at 23:59 on 31 December.
+
+**Own days** go into one field, separated by semicolons:
+
+```
+12.3 Anna; 24.12.1990 Matti; 20.8 !Our wedding day
+```
+
+`12.3 Anna` is a birthday, a year adds the age ("Matti turns 36 today!"), and `!` shows fireworks with your own
+text. ISO dates (`1990-12-24`) work too.
+
+Dates: Easter, carnival, Midsummer and Thanksgiving are calculated; Hanukkah uses the arithmetic Hebrew calendar;
+Eid al-Fitr uses the tabular Islamic calendar and is shown for a few days because the moon sighting can differ by
+a day. Lunar New Year (to 2040), Diwali (to 2038) and Holi (to 2035) come from tables in `Holidays.java`.
+
+**Adding a theme:** add a date rule in `Holidays.all()`, an effect class in `ThemeView` (a subclass of `Fx` with
+`step()` and `paint()`), and the name and greeting strings (`th_<id>`, `g_<id>`) in both `strings.xml` files.
 
 ## Web remote
 
@@ -209,6 +242,8 @@ app/src/fi/zukovits/kuvakehys/
   Meta                photo metadata (<id>.json)
   Info                weather (Open-Meteo) and calendar (iCal)
   Updater             updates from apkdock (PackageInstaller)
+  Holidays            which theme belongs to which day (calendar maths, national days, own days)
+  ThemeView           theme animations (particles, flags, fireworks, snow)
   WebServer           HTTP API and web remote
   SettingsActivity    iPadOS-style settings
   IosViews            switch, slider, motion meter and icons

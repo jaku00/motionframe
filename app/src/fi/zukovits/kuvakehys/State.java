@@ -26,6 +26,15 @@ public final class State {
     /** Upcoming calendar events as ready-made lines. */
     public static volatile java.util.List<String> events = new java.util.ArrayList<>();
 
+    // Themes
+    /** Set by the settings screen: "" = today's theme, an id = preview; played when the slideshow resumes. */
+    public static volatile String pendingTheme = null;
+    /** Slot (ms since epoch) whose theme was already played or skipped. */
+    public static volatile long lastThemeSlot = 0;
+    public static volatile String nextThemeText = null;
+    /** Open-Meteo weather code of the current weather, -1 = unknown. */
+    public static volatile int weatherCode = -1;
+
     /** The last shown photo, for the blurred settings background. */
     public static volatile Bitmap lastShown = null;
 

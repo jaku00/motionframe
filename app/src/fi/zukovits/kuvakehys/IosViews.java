@@ -191,6 +191,20 @@ public final class IosViews {
                     c.drawPath(a, fill);
                     break;
                 }
+                case "themes": {  // sparkles: one large and two small four-point stars
+                    float[][] st = {{-2f, 1.5f, 8f}, {6.5f, -6f, 3.6f}, {6f, 6.5f, 2.6f}};
+                    for (float[] q : st) {
+                        float x = cx + q[0] * u, y = cy + q[1] * u, r = q[2] * u, k = r * 0.28f;
+                        p.moveTo(x, y - r);
+                        p.quadTo(x + k, y - k, x + r, y);
+                        p.quadTo(x + k, y + k, x, y + r);
+                        p.quadTo(x - k, y + k, x - r, y);
+                        p.quadTo(x - k, y - k, x, y - r);
+                        p.close();
+                    }
+                    c.drawPath(p, fill);
+                    break;
+                }
                 case "home":      // house
                     p.moveTo(cx, cy - 9 * u); p.lineTo(cx + 9.5f * u, cy - 1 * u); p.lineTo(cx + 7 * u, cy - 1 * u);
                     p.lineTo(cx + 7 * u, cy + 8 * u); p.lineTo(cx + 2.2f * u, cy + 8 * u); p.lineTo(cx + 2.2f * u, cy + 2.5f * u);

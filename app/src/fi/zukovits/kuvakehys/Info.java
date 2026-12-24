@@ -22,7 +22,7 @@ public final class Info {
 
     public static void refreshWeather(Context c) {
         Prefs p = new Prefs(c);
-        if (!p.b("weather")) { State.weatherText = null; State.weatherDetail = null; return; }
+        if (!p.b("weather")) { State.weatherText = null; State.weatherDetail = null; State.weatherCode = -1; return; }
         if (p.s("lat").trim().isEmpty() || p.s("lon").trim().isEmpty()) {
             State.weatherText = null; State.weatherError = L.s(c, R.string.wx_no_location); return;
         }
@@ -33,6 +33,7 @@ public final class Info {
             JSONObject o = new JSONObject(Net.getString(url));
             JSONObject cur = o.getJSONObject("current");
             int code = cur.optInt("weather_code", 0);
+            State.weatherCode = code;
             boolean day = cur.optInt("is_day", 1) == 1;
             long t = Math.round(cur.getDouble("temperature_2m"));
             JSONObject d = o.optJSONObject("daily");

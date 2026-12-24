@@ -112,6 +112,30 @@ public final class Prefs {
         num("nightStart", 23, 0, 23, 1, UNIT_HOUR);
         num("nightEnd", 6, 0, 23, 1, UNIT_HOUR);
 
+        section("themes", "\u2736", PURPLE);
+        group("g_themes", "g_themes_ft");
+        bool("themesOn", true);
+        choice("themeFreq", "hour", "hour", "half", "wake");
+        num("themeSeconds", 25, 10, 60, 5, "s");
+        slider("themeDensity", 6, 1, 10);
+        group("g_holidays", "g_holidays_ft");
+        choice("country", "auto", Holidays.COUNTRIES);
+        bool("thNewYear", true);
+        bool("thChristmas", true);
+        bool("thValentine", true);
+        bool("thEaster", true);
+        bool("thHalloween", true);
+        bool("thNational", true);
+        bool("thTraditions", true);
+        bool("thReligious", true);
+        bool("thWorld", false);
+        group("g_events", "g_events_ft");
+        text("events", "");
+        group("g_extras", null);
+        bool("thSeasonal", true);
+        bool("realSnow", true);
+        bool("tapTheme", true);
+
         section("home", "\u2302", PINK);
         group("g_ha", "g_ha_ft");
         bool("haEnabled", true);

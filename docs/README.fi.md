@@ -14,6 +14,11 @@ jotta vanhat asennukset päivittyvät.
 - Tänä päivänä vuosia sitten ja uusien kuvien painotus
 - Kuvan päivämäärä, paikka ja henkilöt sekä kello, sää ja kalenteri
 - Liiketunnistus etukameralla, valmiustila, automaattinen kirkkaus ja yöaikataulu
+- **Teemat:** lyhyt animaatio kuvien päällä tasatunnein: uusivuosi lähtölaskentoineen, joulu (kertyvä lumi ja
+  joulupukin reki), ystävänpäivä, pääsiäinen, halloween, kansallispäivät liehuvine lippuineen, juhannus, vappu sekä
+  muiden maiden juhlia (kiitospäivä, kuun uusivuosi, diwali, holi, hanukka, eid…). Lisäksi syntymäpäivät, omat
+  päivät, vuodenajat ja kevyt lumisade, kun ulkona oikeasti sataa. Maa-asetus valitsee paikalliset juhlat.
+  Omat päivät: `12.3 Anna; 24.12.1990 Matti; 20.8 !Hääpäivä`.
 - Kioskitila (device owner), iPadOS-tyyliset asetukset englanniksi ja suomeksi
 - Home Assistant -tapahtumat ja -ohjaus sekä selainetäohjaus
 - Päivitykset verkon yli [apkdock](https://github.com/jaku00/apkdock)-palvelimelta
