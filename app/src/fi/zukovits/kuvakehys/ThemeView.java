@@ -87,6 +87,15 @@ public class ThemeView extends View {
 
     /** One frame (separate from onDraw so it can be rendered off-device in tests). */
     void frame(Canvas c, float dt) {
+        try { frameInner(c, dt); }
+        catch (RuntimeException e) {   // never take the slideshow down because of an animation
+            android.util.Log.e("MotionFrame", "theme", e);
+            fx = null; ambient = null; ambientOn = false;
+            if (onDone != null) onDone.run();
+        }
+    }
+
+    private void frameInner(Canvas c, float dt) {
         if (fx != null) {
             t += dt;
             boolean spawning = t < duration;
@@ -172,7 +181,36 @@ public class ThemeView extends View {
             text2.set(text);
             text2.setTextSize(text.getTextSize() * 0.55f);
             setup();
+            bannerBmp = renderBanner();
         }
+
+        android.graphics.Bitmap bannerBmp;
+        final Paint bannerPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+        /**
+         * The greeting is drawn once into a bitmap (software canvas, shadow included) and then only faded.
+         * A text shadow whose colour changes every frame makes Android 6's hardware renderer blur it again and
+         * again with RenderScript, which crashes on this Samsung (SIGSEGV in ScriptIntrinsicBlur).
+         */
+        android.graphics.Bitmap renderBanner() {
+            if (line1 == null || line1.isEmpty()) return null;
+            boolean two = line2 != null && !line2.isEmpty();
+            float pad = 30 * u;
+            float tw = Math.max(text.measureText(line1), two ? text2.measureText(line2) : 0);
+            Paint.FontMetrics fm = text.getFontMetrics();
+            float hgt = -fm.ascent + fm.descent + (two ? text2.getTextSize() * 1.5f : 0);
+            int bw = (int) Math.min(w, tw + pad * 2), bh = (int) (hgt + pad * 2);
+            try {
+                android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(Math.max(1, bw), Math.max(1, bh), android.graphics.Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(b);
+                float base = pad - fm.ascent;
+                c.drawText(line1, bw / 2f, base, text);
+                if (two) c.drawText(line2, bw / 2f, base + text2.getTextSize() * 1.5f, text2);
+                bannerTop = pad - fm.ascent;
+                return b;
+            } catch (Throwable t) { return null; }
+        }
+        float bannerTop;
 
         void setup() {}
 
@@ -199,18 +237,12 @@ public class ThemeView extends View {
         }
 
         void banner(Canvas c, float fade) {
-            if (line1 == null || line1.isEmpty()) return;
+            if (bannerBmp == null) return;
             float a = Math.min(1f, Math.max(0f, (time - bannerAt) / 1.2f)) * fade;
             if (a <= 0) return;
-            float y = h * bannerY();
-            text.setAlpha((int) (255 * a));
-            text.setShadowLayer(14 * u, 0, 2 * u, alpha(0xAA000000, a));
-            c.drawText(line1, w / 2f, y, text);
-            if (line2 != null && !line2.isEmpty()) {
-                text2.setAlpha((int) (230 * a));
-                text2.setShadowLayer(12 * u, 0, 2 * u, alpha(0xAA000000, a));
-                c.drawText(line2, w / 2f, y + text2.getTextSize() * 1.5f, text2);
-            }
+            float y = h * bannerY();   // baseline of the first line
+            bannerPaint.setAlpha((int) (255 * a));
+            c.drawBitmap(bannerBmp, (w - bannerBmp.getWidth()) / 2f, y - bannerTop, bannerPaint);
         }
 
         float bannerY() { return 0.2f; }
@@ -655,6 +687,7 @@ public class ThemeView extends View {
                 int n = Math.max(0, 10 - (int) time);
                 float frac = time - (int) time;
                 Paint p = new Paint(text);
+                p.clearShadowLayer();   // see renderBanner(): no per-frame text shadows
                 p.setTypeface(Typeface.create("sans-serif-thin", Typeface.NORMAL));
                 p.setTextSize(h * 0.42f * (1.15f - 0.15f * frac));
                 p.setAlpha((int) (255 * (1f - frac * 0.7f) * fade));

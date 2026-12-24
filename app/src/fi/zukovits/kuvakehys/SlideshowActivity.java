@@ -186,6 +186,10 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         // Theme animations on top of everything (does not take touches)
         themeView = new ThemeView(this);
         root.addView(themeView, new FrameLayout.LayoutParams(-1, -1));
+        themeView.setOnDone(new Runnable() { public void run() {   // the show finished without a crash
+            prefs.raw().edit().remove("themeGuard").putInt("themeCrashes", 0).apply();
+        }});
+        checkThemeCrash();
 
         // Tap the clock panel: play today's theme; long press opens the settings as elsewhere
         clockPanel.setOnTouchListener(new View.OnTouchListener() {
@@ -296,8 +300,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         sm.unregisterListener(this);
         h.removeCallbacksAndMessages(null);
         front.animate().cancel(); back.animate().cancel();
-        themeView.stop();
-        themeView.setAmbientSnow(false);
+        stopTheme();
         super.onPause();
     }
 
@@ -336,8 +339,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         message.setText("");
         infoPill.setVisibility(View.GONE); badge.setVisibility(View.GONE); clockPanel.setVisibility(View.GONE);
         sm.unregisterListener(this);
-        themeView.stop();
-        themeView.setAmbientSnow(false);
+        stopTheme();
         h.removeCallbacks(themeSlot);
         h.removeCallbacks(midnight);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -517,8 +519,31 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
         show(Holidays.preview(id, Holidays.rules(prefs, this), c.get(Calendar.YEAR)), id.equals("midnight") ? 40 : prefs.i("themeSeconds"));
     }
 
+    /** Stopped on purpose (pause, standby): not a crash. */
+    private void stopTheme() {
+        if (themeView.isPlaying()) prefs.raw().edit().remove("themeGuard").apply();
+        themeView.stop();
+        themeView.setAmbientSnow(false);
+    }
+
+    /**
+     * Crash guard: a native crash in the graphics driver cannot be caught, so the slot being played is written down
+     * before the show and cleared after it. Still set at start-up = the last show crashed: do not replay that slot,
+     * and after two crashes in a row turn the themes off (they can be turned on again in the settings).
+     */
+    private void checkThemeCrash() {
+        long guard = prefs.raw().getLong("themeGuard", 0);
+        if (guard == 0) return;
+        int crashes = prefs.raw().getInt("themeCrashes", 0) + 1;
+        android.content.SharedPreferences.Editor e = prefs.raw().edit().remove("themeGuard").putInt("themeCrashes", crashes);
+        if (crashes >= 2) { e.putBoolean("themesOn", false).putInt("themeCrashes", 0); android.util.Log.e("MotionFrame", "themes turned off after crashes"); }
+        e.commit();
+        State.lastThemeSlot = Math.max(State.lastThemeSlot, Math.max(guard, System.currentTimeMillis()));
+    }
+
     private void show(Holidays.Theme t, int seconds) {
         if (t == null || themeView.getWidth() == 0) return;
+        prefs.raw().edit().putLong("themeGuard", System.currentTimeMillis()).commit();
         updateObstacle();
         themeView.bringToFront();
         themeView.play(t, L.greeting(this, t), t.native_, seconds, prefs.i("themeDensity"));
