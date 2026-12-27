@@ -168,7 +168,7 @@ public final class ImmichSync {
             Date d = in.parse(fc.substring(0, 19));
             double off = a.optDouble("localOffsetHours", Double.NaN);
             SimpleDateFormat out = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US);
-            if (!Double.isNaN(off)) {
+            if (!Double.isNaN(off) && off >= -14 && off <= 14) {   // real time zones only; ignore nonsense from the server
                 out.setTimeZone(TimeZone.getTimeZone("UTC"));
                 d = new Date(d.getTime() + (long) (off * 3600000));
             }
