@@ -274,7 +274,7 @@ public class WebServer {
         byte[] b = body.getBytes("UTF-8");
         String head = "HTTP/1.1 " + code + (code == 200 ? " OK" : " Error") + "\r\nContent-Type: " + type
                 + "\r\nContent-Length: " + b.length + "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff"
-                + "\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n";
+                + "\r\nX-Frame-Options: DENY\r\nReferrer-Policy: same-origin\r\nConnection: close\r\n\r\n";
         out.write(head.getBytes("UTF-8"));
         out.write(b);
         out.flush();
