@@ -109,16 +109,38 @@ public final class Net {
         return h;
     }
 
+    /** Size limits: a misbehaving server cannot fill the memory or the storage. */
+    static final long MAX_TEXT = 16L * 1024 * 1024, MAX_IMAGE = 80L * 1024 * 1024, MAX_APK = 300L * 1024 * 1024;
+
     public static String getString(String url) throws IOException {
         HttpURLConnection h = get(url);
-        try { return new String(readAll(h.getInputStream()), "UTF-8"); } finally { h.disconnect(); }
+        try {
+            if (h.getContentLength() > MAX_TEXT) throw new IOException("response too large");
+            return new String(readAll(new Limited(h.getInputStream(), MAX_TEXT)), "UTF-8");
+        } finally { h.disconnect(); }
     }
 
-    public static void download(String url, File target) throws IOException {
+    /** Stream that fails instead of reading past a limit. */
+    static final class Limited extends java.io.FilterInputStream {
+        long left;
+        Limited(InputStream in, long max) { super(in); left = max; }
+        @Override public int read() throws IOException { if (left <= 0) throw new IOException("response too large"); int b = super.read(); if (b >= 0) left--; return b; }
+        @Override public int read(byte[] b, int off, int len) throws IOException {
+            if (left <= 0) throw new IOException("response too large");
+            int n = super.read(b, off, (int) Math.min(len, left));
+            if (n > 0) left -= n;
+            return n;
+        }
+    }
+
+    public static void download(String url, File target) throws IOException { download(url, target, MAX_IMAGE); }
+
+    public static void download(String url, File target, long max) throws IOException {
         HttpURLConnection h = get(url);
+        if (h.getContentLength() > max) { h.disconnect(); throw new IOException("file too large"); }
         File tmp = new File(target.getPath() + ".tmp");
         try {
-            InputStream in = h.getInputStream();
+            InputStream in = new Limited(h.getInputStream(), max);
             FileOutputStream out = new FileOutputStream(tmp);
             byte[] buf = new byte[64 * 1024];
             int n;

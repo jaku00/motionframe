@@ -142,6 +142,7 @@ public final class Prefs {
         text("haWebhook", "");
         group("g_remote", "g_remote_ft");
         bool("webRemote", false);
+        text("apiKey", "");
         num("webPort", 8080, 1024, 65000, 1, null);
 
         section("updates", "\u2193", BLUE);

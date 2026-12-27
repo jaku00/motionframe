@@ -105,6 +105,7 @@ public final class ImmichSync {
             if (a.optBoolean("isTrashed", false)) continue;
             images++;
             String id = a.getString("id");
+            if (!id.matches("[A-Za-z0-9-]{1,64}")) continue;   // ids become file names: no "../" from a server
             File f = new File(dir, id + ".jpg");
             wanted.add(f.getName());
             wanted.add(id + ".json");

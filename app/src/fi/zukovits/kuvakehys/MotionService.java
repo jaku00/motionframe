@@ -58,6 +58,7 @@ public class MotionService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        CrashLog.install(this);
         prefs = new Prefs(this);
         pm = (PowerManager) getSystemService(POWER_SERVICE);
         cpuLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MotionFrame:cpu");

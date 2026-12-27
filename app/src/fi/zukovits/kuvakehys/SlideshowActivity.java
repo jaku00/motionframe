@@ -80,6 +80,7 @@ public class SlideshowActivity extends Activity implements SensorEventListener {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        CrashLog.install(this);
         prefs = new Prefs(this);
         L.apply(this);
         Net.init(this);

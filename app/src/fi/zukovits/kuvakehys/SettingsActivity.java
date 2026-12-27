@@ -604,6 +604,16 @@ public class SettingsActivity extends Activity {
             ipv.setText(ip == null ? "–" : ip);
             certs.setText(State.certCount < 0 ? getString(R.string.st_error, "") : getString(R.string.sys_certs_n, State.certCount));
         }});
+        final String crash = CrashLog.last(this);
+        if (crash != null) {   // the last crash, readable without a USB cable
+            LinearLayout cc = group(getString(R.string.sys_last_crash), getString(R.string.sys_last_crash_ft));
+            TextView t = label(crash.length() > 600 ? crash.substring(0, 600) + "…" : crash, 12, Ui.REGULAR, Ui.SECONDARY);
+            t.setPadding(dp(18), dp(12), dp(18), dp(12));
+            t.setTextIsSelectable(true);
+            cc.addView(t);
+            actionRow(cc, getString(R.string.sys_last_crash_clear), Prefs.RED, true, new View.OnClickListener() {
+                public void onClick(View v) { CrashLog.clear(SettingsActivity.this); showSection(current); } });
+        }
         LinearLayout act = group(null, null);
         actionRow(act, getString(R.string.sys_wifi), Prefs.BLUE, false, new View.OnClickListener() {
             public void onClick(View v) { startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); } });

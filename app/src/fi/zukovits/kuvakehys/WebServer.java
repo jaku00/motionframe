@@ -27,6 +27,24 @@ public class WebServer {
     private final Context c;
     private ServerSocket server;
     private volatile boolean running;
+    /** At most this many requests at a time: a flood of connections cannot exhaust the tablet. */
+    private final java.util.concurrent.Semaphore slots = new java.util.concurrent.Semaphore(8);
+    /** Per-start secret for the settings form (CSRF): a page on another site cannot know it. */
+    private final String csrf = randomToken();
+
+    static String randomToken() {
+        byte[] b = new byte[16];
+        new java.security.SecureRandom().nextBytes(b);
+        StringBuilder sb = new StringBuilder();
+        for (byte x : b) sb.append(String.format("%02x", x));
+        return sb.toString();
+    }
+
+    /** Request headers the server cares about. */
+    static final class Req {
+        String method, path, query = "", body = "", lang = "en";
+        String host = "", origin = null, referer = null, auth = "", cookie = "";
+    }
 
     WebServer(Context c, int port) { this.c = c; this.port = port; }
 
@@ -46,7 +64,10 @@ public class WebServer {
             Log.i(TAG, "web server on port " + port);
             while (running) {
                 final Socket s = server.accept();
-                new Thread(new Runnable() { public void run() { handle(s); } }).start();
+                if (!slots.tryAcquire()) { try { s.close(); } catch (IOException ignored) {} continue; }
+                new Thread(new Runnable() { public void run() {
+                    try { handle(s); } finally { slots.release(); }
+                } }, "web-req").start();
             }
         } catch (IOException e) {
             if (running) Log.w(TAG, "web: " + e.getMessage());
@@ -59,23 +80,32 @@ public class WebServer {
             InputStream in = new BufferedInputStream(s.getInputStream());
             String requestLine = readLine(in);
             if (requestLine == null) { s.close(); return; }
-            int contentLength = 0;
+            int contentLength = 0, headers = 0;
             String line, acceptLang = "";
+            Req r = new Req();
             while ((line = readLine(in)) != null && !line.isEmpty()) {
-                String lower = line.toLowerCase();
-                if (lower.startsWith("content-length:")) contentLength = Integer.parseInt(line.substring(15).trim());
-                else if (lower.startsWith("accept-language:")) acceptLang = lower.substring(16).trim();
+                if (++headers > 100) { s.close(); return; }
+                String lower = line.toLowerCase(java.util.Locale.ROOT);
+                String value = line.indexOf(':') > 0 ? line.substring(line.indexOf(':') + 1).trim() : "";
+                if (lower.startsWith("content-length:")) contentLength = Math.max(0, Integer.parseInt(value));
+                else if (lower.startsWith("accept-language:")) acceptLang = value.toLowerCase(java.util.Locale.ROOT);
+                else if (lower.startsWith("host:")) r.host = value;
+                else if (lower.startsWith("origin:")) r.origin = value;
+                else if (lower.startsWith("referer:")) r.referer = value;
+                else if (lower.startsWith("authorization:")) r.auth = value;
+                else if (lower.startsWith("cookie:")) r.cookie = value;
             }
             String forced = new Prefs(c).s("language");
-            String lang = "en".equals(forced) || "fi".equals(forced) ? forced : acceptLang.startsWith("fi") ? "fi" : "en";
+            r.lang = "en".equals(forced) || "fi".equals(forced) ? forced : acceptLang.startsWith("fi") ? "fi" : "en";
             byte[] body = new byte[Math.min(contentLength, 65536)];
             int read = 0;
             while (read < body.length) { int n = in.read(body, read, body.length - read); if (n < 0) break; read += n; }
             String[] parts = requestLine.split(" ");
-            String method = parts[0], path = parts.length > 1 ? parts[1] : "/";
-            String query = "";
-            if (path.contains("?")) { query = path.substring(path.indexOf('?') + 1); path = path.substring(0, path.indexOf('?')); }
-            route(s.getOutputStream(), method, path, query, new String(body, 0, read, "UTF-8"), lang);
+            r.method = parts[0];
+            r.path = parts.length > 1 ? parts[1] : "/";
+            if (r.path.contains("?")) { r.query = r.path.substring(r.path.indexOf('?') + 1); r.path = r.path.substring(0, r.path.indexOf('?')); }
+            r.body = new String(body, 0, read, "UTF-8");
+            route(s.getOutputStream(), r);
             s.close();
         } catch (Exception e) {
             try { s.close(); } catch (IOException ignored) {}
@@ -94,11 +124,82 @@ public class WebServer {
         return b.toString("UTF-8");
     }
 
-    private void route(OutputStream out, String method, String path, String query, String body, String lang) throws IOException {
+    // ---------------- request checks
+
+    /**
+     * DNS rebinding guard: a web page on a public domain that resolves to the tablet's address would otherwise be
+     * "same origin". Allowed Host names: IP addresses, single-label names and local suffixes.
+     */
+    static boolean hostAllowed(String host) {
+        String h = host.toLowerCase(java.util.Locale.ROOT);
+        if (h.startsWith("[")) return true;                                    // IPv6 literal
+        int colon = h.lastIndexOf(':');
+        if (colon >= 0) h = h.substring(0, colon);
+        if (h.isEmpty()) return true;                                          // HTTP/1.0 clients
+        if (h.matches("\\d{1,3}(\\.\\d{1,3}){3}")) return true;
+        if (!h.contains(".")) return true;
+        return h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".home") || h.endsWith(".internal") || h.endsWith(".home.arpa");
+    }
+
+    /** CSRF guard: browsers send Origin (or at least Referer) with cross-site POSTs; it must be this server. */
+    static boolean sameOrigin(Req r) {
+        String o = r.origin != null ? r.origin : r.referer;
+        if (o == null) return true;                     // not a browser (Home Assistant, curl)
+        if (o.equals("null")) return false;
+        try { return new java.net.URI(o).getRawAuthority().equalsIgnoreCase(r.host); } catch (Exception e) { return false; }
+    }
+
+    static String param(String query, String name) {
+        for (String kv : query.split("&")) if (kv.startsWith(name + "=")) {
+            try { return URLDecoder.decode(kv.substring(name.length() + 1), "UTF-8"); } catch (Exception e) { return ""; }
+        }
+        return null;
+    }
+
+    static String cookie(String header, String name) {
+        for (String part : header.split(";")) {
+            String t = part.trim();
+            if (t.startsWith(name + "=")) return t.substring(name.length() + 1);
+        }
+        return null;
+    }
+
+    static boolean eq(String a, String b) {
+        if (a == null || b == null) return false;
+        return java.security.MessageDigest.isEqual(a.getBytes(java.nio.charset.Charset.forName("UTF-8")), b.getBytes(java.nio.charset.Charset.forName("UTF-8")));
+    }
+
+    /** Optional access key (Settings - Home Assistant - Access key): header, ?key= or the page's cookie. */
+    static boolean keyOk(Prefs p, Req r) {
+        String key = p.s("apiKey").trim();
+        if (key.isEmpty()) return true;
+        String a = r.auth.regionMatches(true, 0, "Bearer ", 0, 7) ? r.auth.substring(7).trim() : null;
+        return eq(key, a) || eq(key, param(r.query, "key")) || eq(key, cookie(r.cookie, "mfkey"));
+    }
+
+    private void route(OutputStream out, Req r) throws IOException {
         Prefs p = new Prefs(c);
-        Context lc = L.ctx(c, lang);
+        Context lc = L.ctx(c, r.lang);
+        String method = r.method, path = r.path, query = r.query, body = r.body;
+        if (!hostAllowed(r.host)) { send(out, 403, "text/plain", "host not allowed"); return; }
+        if (!keyOk(p, r)) {
+            if (path.equals("/")) { send(out, 401, "text/html; charset=utf-8", keyPage(lc)); return; }
+            send(out, 401, "application/json", "{\"error\":\"access key required\"}");
+            return;
+        }
+        if (path.equals("/") && param(query, "key") != null) {   // remember the key in a cookie, then drop it from the address
+            out.write(("HTTP/1.1 303 See Other\r\nLocation: /\r\nSet-Cookie: mfkey=" + param(query, "key").replaceAll("[^\\x21-\\x7e]", "")
+                    + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+            return;
+        }
+        boolean action = path.startsWith("/api/") && !path.equals("/api/status");
+        if ((action || path.equals("/set")) && (!method.equals("POST") || !sameOrigin(r))) {
+            // commands only as POST from this server's own page or a non-browser client: no <img src=...> tricks
+            send(out, method.equals("POST") ? 403 : 405, "application/json", "{\"error\":\"use POST from the same origin\"}");
+            return;
+        }
         switch (path) {
-            case "/api/status": send(out, 200, "application/json", status().toString()); return;
+            case "/api/status": send(out, 200, "application/json", status(c).toString()); return;
             case "/api/wake": service("wake"); send(out, 200, "application/json", "{\"ok\":true}"); return;
             case "/api/sleep": service("sleep"); send(out, 200, "application/json", "{\"ok\":true}"); return;
             case "/api/next":
@@ -115,6 +216,7 @@ public class WebServer {
         if (!p.b("webRemote")) { send(out, 404, "text/plain; charset=utf-8", lc.getString(R.string.web_disabled)); return; }
         if (path.equals("/set") && method.equals("POST")) {
             Map<String, String> form = parseForm(body);
+            if (!eq(csrf, form.get("csrf"))) { send(out, 403, "text/plain", "form expired - reload the page"); return; }
             String oldUrl = p.shareUrl();
             for (Prefs.Section sec : Prefs.SECTIONS) for (Prefs.Group g : sec.groups) for (Prefs.Def d : g.defs) {
                 if (d.type == Prefs.Type.BOOL) p.putFromString(d, form.containsKey(d.key) ? "on" : "off");
@@ -133,7 +235,7 @@ public class WebServer {
         c.startService(new Intent(c, MotionService.class).setAction(action));
     }
 
-    static JSONObject status() {
+    static JSONObject status(Context c) {
         JSONObject o = new JSONObject();
         try {
             o.put("screen", State.screenOn && !State.sleeping ? "on" : "off");
@@ -143,8 +245,19 @@ public class WebServer {
             o.put("images", State.imageCount);
             o.put("sync", State.syncStatus);
             o.put("camera", State.cameraStatus);
+            String crash = CrashLog.last(c);
+            o.put("last_crash", crash == null ? JSONObject.NULL : crash.substring(0, Math.min(crash.length(), 19)));
         } catch (Exception ignored) {}
         return o;
+    }
+
+    /** Asks for the access key when one is set. */
+    private static String keyPage(Context lc) {
+        return "<!DOCTYPE html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>"
+                + esc(lc.getString(R.string.app_name)) + "</title></head><body style='font:17px -apple-system,Roboto,sans-serif;max-width:420px;margin:60px auto;padding:0 18px'>"
+                + "<h2>" + esc(lc.getString(R.string.app_name)) + "</h2><form method=get action=/><p>" + esc(lc.getString(R.string.web_key_prompt))
+                + "</p><input name=key type=password autofocus style='font:inherit;padding:10px;width:100%;box-sizing:border-box'>"
+                + "<p><button style='font:inherit;padding:10px 18px'>OK</button></p></form></body></html>";
     }
 
     private static Map<String, String> parseForm(String body) {
@@ -160,7 +273,8 @@ public class WebServer {
     private static void send(OutputStream out, int code, String type, String body) throws IOException {
         byte[] b = body.getBytes("UTF-8");
         String head = "HTTP/1.1 " + code + (code == 200 ? " OK" : " Error") + "\r\nContent-Type: " + type
-                + "\r\nContent-Length: " + b.length + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+                + "\r\nContent-Length: " + b.length + "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff"
+                + "\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n";
         out.write(head.getBytes("UTF-8"));
         out.write(b);
         out.flush();
@@ -201,7 +315,7 @@ public class WebServer {
          .append(btn("/api/wake", lc.getString(R.string.web_wake))).append(btn("/api/next", lc.getString(R.string.web_next)))
          .append(btn("/api/sleep", lc.getString(R.string.web_sleep))).append(btn("/api/sync", lc.getString(R.string.web_sync)))
          .append(btn("/api/theme", lc.getString(R.string.web_theme)))
-         .append("</div><form method=post action=/set>");
+         .append("</div><form method=post action=/set><input type=hidden name=csrf value=").append(csrf).append(">");
         for (Prefs.Section sec : Prefs.SECTIONS) {
             if (sec.groups.isEmpty()) continue;
             h.append("<h2><span class=ic style='background:#").append(String.format("%06X", sec.color & 0xFFFFFF)).append("'>")

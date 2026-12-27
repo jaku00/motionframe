@@ -135,7 +135,7 @@ MotionFrame sends events to a webhook and accepts commands over HTTP (default po
 {"event": "motion", "device": "Living room", "images": 128}
 ```
 
-**Control API:**
+**Control API** (commands as `POST`; with an access key set, send `Authorization: Bearer KEY`):
 
 | Path | Action |
 |---|---|
@@ -154,6 +154,9 @@ rest_command:
   motionframe_wake:
     url: http://TABLET-IP:8080/api/wake
     method: post
+    # only if an access key is set in the tablet settings:
+    # headers:
+    #   Authorization: !secret motionframe_bearer   # "Bearer KEY" in secrets.yaml
 
 automation:
   - alias: MotionFrame - motion in the living room
@@ -205,7 +208,15 @@ a day. Lunar New Year (to 2040), Diwali (to 2038) and Holi (to 2035) come from t
 ## Web remote
 
 With *Web remote* on, `http://TABLET-IP:8080/` shows a settings page (in the browser's language) where every setting
-can be changed and the screen woken or put to sleep. The page has no password: use it on a trusted network only.
+can be changed and the screen woken or put to sleep. Set an *access key* if other people use the same network: the
+page then asks for it once and remembers it in a cookie.
+
+## Security
+
+Updates are installed only when the APK is this app, signed with the same key and newer. The local HTTP server
+accepts commands only as POST from its own page or a non-browser client, refuses foreign host names (DNS
+rebinding), protects the settings form with a token and can require an access key. Details: [SECURITY.md](SECURITY.md).
+The last crash is shown in Settings → System, so problems can be reported without a USB cable.
 
 ## Building
 
@@ -242,6 +253,7 @@ app/src/fi/zukovits/kuvakehys/
   Meta                photo metadata (<id>.json)
   Info                weather (Open-Meteo) and calendar (iCal)
   Updater             updates from apkdock (PackageInstaller)
+  CrashLog            remembers the last crash (Settings - System, /api/status)
   Holidays            which theme belongs to which day (calendar maths, national days, own days)
   ThemeView           theme animations (particles, flags, fireworks, snow)
   WebServer           HTTP API and web remote

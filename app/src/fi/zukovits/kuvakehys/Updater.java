@@ -91,11 +91,19 @@ public final class Updater {
         try {
             if (!available(c)) { check(c); if (!available(c)) { busy = false; return; } }
             File f = new File(c.getCacheDir(), "update.apk");
+            long free = c.getCacheDir().getUsableSpace();
+            if (free < 100L * 1024 * 1024) { status = L.s(c, R.string.upd_failed, "storage full"); busy = false; return; }
             status = L.s(c, R.string.upd_downloading, latestName);
-            Net.download(latestUrl, f);
+            Net.download(latestUrl, f, Net.MAX_APK);
             if (latestSha != null && !latestSha.isEmpty()) {
                 String got = sha256(f);
                 if (!got.equalsIgnoreCase(latestSha)) { status = L.s(c, R.string.upd_checksum); f.delete(); busy = false; return; }
+            }
+            String bad = verify(c, f);
+            if (bad != null) {   // never install what is not a newer build of this very app
+                Log.e(TAG, "update refused: " + bad);
+                status = L.s(c, R.string.upd_failed, bad);
+                f.delete(); busy = false; return;
             }
             status = L.s(c, R.string.upd_installing, latestName);
             PackageInstaller pi = c.getPackageManager().getPackageInstaller();
@@ -121,6 +129,31 @@ public final class Updater {
             status = L.s(c, R.string.upd_failed, e.getMessage());
             busy = false;
         }
+    }
+
+    /**
+     * The downloaded APK must be this app (same package name), signed with the same key as the installed app and
+     * newer. As device owner the app installs without asking, so a wrong or tampered server must not be able to
+     * slip in another app. Returns null when everything matches, otherwise the reason.
+     */
+    @SuppressWarnings("deprecation")
+    static String verify(Context c, File f) {
+        android.content.pm.PackageManager pm = c.getPackageManager();
+        android.content.pm.PackageInfo a = pm.getPackageArchiveInfo(f.getPath(), android.content.pm.PackageManager.GET_SIGNATURES);
+        if (a == null) return "not an APK";
+        if (!c.getPackageName().equals(a.packageName)) return "wrong package " + a.packageName;
+        if (a.versionCode <= currentCode(c)) return "not newer (" + a.versionCode + ")";
+        try {
+            android.content.pm.PackageInfo me = pm.getPackageInfo(c.getPackageName(), android.content.pm.PackageManager.GET_SIGNATURES);
+            if (a.signatures == null || a.signatures.length == 0) return "not signed";
+            java.util.Set<String> mine = new java.util.HashSet<>(), theirs = new java.util.HashSet<>();
+            for (android.content.pm.Signature s : me.signatures) mine.add(s.toCharsString());
+            for (android.content.pm.Signature s : a.signatures) theirs.add(s.toCharsString());
+            if (!mine.equals(theirs)) return "signed with a different key";
+        } catch (Exception e) {
+            return "signature check failed";
+        }
+        return null;
     }
 
     static String sha256(File f) throws Exception {

@@ -33,7 +33,7 @@
     <string name="g_effects">Effects</string>
     <string name="g_effects_ft">Ken Burns slowly pans and zooms the photo. Portrait pairs use the full width of a landscape screen.</string>
     <string name="g_ha">Home Assistant</string>
-    <string name="g_ha_ft">Sends the events motion, screen_on and screen_off to the webhook. Home Assistant can control the device at /api/wake, /api/sleep, /api/next and /api/status.</string>
+    <string name="g_ha_ft">Sends the events motion, screen_on and screen_off to the webhook. Home Assistant can control the device with POST requests to /api/wake, /api/sleep, /api/next and read /api/status.</string>
     <string name="g_images">Photos</string>
     <string name="g_images_ft">Tap the screen to show the next photo.</string>
     <string name="g_immich">Immich</string>
@@ -43,7 +43,7 @@
     <string name="g_night_ft">At night motion does not wake the screen. A touch still does.</string>
     <string name="g_overlay">On top of the photo</string>
     <string name="g_remote">Web remote</string>
-    <string name="g_remote_ft">Change the settings with a browser on your home network. No password: use only on a trusted network.</string>
+    <string name="g_remote_ft">Change the settings with a browser on your home network. Set an access key below if others use the same network: then the page and the Home Assistant API ask for it (header Authorization: Bearer KEY).</string>
     <string name="g_smart">Smart order</string>
     <string name="g_smart_ft">Photos taken on this day in earlier years and photos just added to the share are shown more often.</string>
     <string name="g_standby">Standby</string>
@@ -293,4 +293,11 @@
     <string name="zodiac_9">Rooster</string>
     <string name="zodiac_10">Dog</string>
     <string name="zodiac_11">Pig</string>
+    <!-- Security -->
+    <string name="p_apiKey">Access key</string>
+    <string name="p_apiKey_sub">Optional. When set, Home Assistant and the browser must send it</string>
+    <string name="web_key_prompt">Access key</string>
+    <string name="sys_last_crash">Last error</string>
+    <string name="sys_last_crash_ft">Saved automatically when the app crashes, so it can be reported without a cable.</string>
+    <string name="sys_last_crash_clear">Clear</string>
 </resources>

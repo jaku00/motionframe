@@ -23,6 +23,14 @@ jotta vanhat asennukset päivittyvät.
 - Home Assistant -tapahtumat ja -ohjaus sekä selainetäohjaus
 - Päivitykset verkon yli [apkdock](https://github.com/jaku00/apkdock)-palvelimelta
 
+## Tietoturva
+
+Päivitys asennetaan vain, jos APK on tämä sama sovellus, se on allekirjoitettu samalla avaimella ja se on
+uudempi versio. Tabletin HTTP-palvelin hyväksyy komennot vain POST-pyyntöinä omalta sivultaan tai muulta kuin
+selaimelta. Se hylkää vieraat palvelinnimet (DNS rebinding), suojaa asetuslomakkeen tunnisteella ja voi vaatia
+käyttöavaimen (Asetukset → Home Assistant → Käyttöavain). Viimeisin kaatuminen näkyy kohdassa Asetukset →
+Järjestelmä. Lisätiedot: [SECURITY.md](../SECURITY.md).
+
 ## Käyttöönotto lyhyesti
 
 1. Ota tabletista USB-virheenkorjaus käyttöön (Koontiversio 7 kertaa → Kehittäjäasetukset).

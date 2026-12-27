@@ -33,7 +33,7 @@
     <string name="g_effects">Tehosteet</string>
     <string name="g_effects_ft">Ken Burns liikuttaa ja zoomaa kuvaa hitaasti. Pystykuvat rinnakkain käyttää vaakanäytön koko leveyden.</string>
     <string name="g_ha">Home Assistant</string>
-    <string name="g_ha_ft">Lähettää webhookiin tapahtumat motion, screen_on ja screen_off. Home Assistant voi ohjata laitetta osoitteista /api/wake, /api/sleep, /api/next ja /api/status.</string>
+    <string name="g_ha_ft">Lähettää webhookiin tapahtumat motion, screen_on ja screen_off. Home Assistant voi ohjata laitetta POST-pyynnöillä osoitteisiin /api/wake, /api/sleep ja /api/next sekä lukea tilan osoitteesta /api/status.</string>
     <string name="g_images">Kuvat</string>
     <string name="g_images_ft">Napautus näytöllä vaihtaa seuraavaan kuvaan.</string>
     <string name="g_immich">Immich</string>
@@ -43,7 +43,7 @@
     <string name="g_night_ft">Yöllä liike ei herätä näyttöä. Kosketus herättää silti.</string>
     <string name="g_overlay">Kuvan päällä</string>
     <string name="g_remote">Etäohjaus</string>
-    <string name="g_remote_ft">Asetukset selaimella kotiverkosta. Ei salasanaa, käytä vain luotetussa verkossa.</string>
+    <string name="g_remote_ft">Muuta asetuksia selaimella kotiverkossa. Jos samaa verkkoa käyttävät muutkin, aseta alle käyttöavain: silloin sivu ja Home Assistantin ohjausrajapinta kysyvät sitä (otsake Authorization: Bearer AVAIN).</string>
     <string name="g_smart">Älykäs järjestys</string>
     <string name="g_smart_ft">Samana päivänä aiempina vuosina otetut kuvat ja jakoon juuri lisätyt kuvat näkyvät useammin.</string>
     <string name="g_standby">Valmiustila</string>
@@ -293,4 +293,11 @@
     <string name="zodiac_9">Kukon</string>
     <string name="zodiac_10">Koiran</string>
     <string name="zodiac_11">Sian</string>
+    <!-- Security -->
+    <string name="p_apiKey">Käyttöavain</string>
+    <string name="p_apiKey_sub">Valinnainen. Kun asetettu, Home Assistantin ja selaimen on lähetettävä se</string>
+    <string name="web_key_prompt">Käyttöavain</string>
+    <string name="sys_last_crash">Viimeisin virhe</string>
+    <string name="sys_last_crash_ft">Tallentuu automaattisesti, kun sovellus kaatuu, joten sen voi ilmoittaa ilman kaapelia.</string>
+    <string name="sys_last_crash_clear">Tyhjennä</string>
 </resources>
