@@ -54,6 +54,20 @@ public final class Updater {
         return u;
     }
 
+    /** Device health for apkdock's device list: free storage, uptimes, last crash, photo count. */
+    static String health(Context c) {
+        StringBuilder q = new StringBuilder();
+        try {
+            q.append("&free=").append(c.getFilesDir().getUsableSpace() / (1024 * 1024));
+            q.append("&uptime=").append(android.os.SystemClock.elapsedRealtime() / 1000);
+            q.append("&appUptime=").append((android.os.SystemClock.elapsedRealtime() - CrashLog.STARTED) / 1000);
+            String crash = CrashLog.last(c);
+            if (crash != null && crash.length() >= 19) q.append("&crash=").append(android.net.Uri.encode(crash.substring(0, 19)));
+            if (State.imageCount > 0) q.append("&info=").append(android.net.Uri.encode(State.imageCount + " photos"));
+        } catch (Exception ignored) {}
+        return q.toString();
+    }
+
     static String stamp(Context c) { return ImmichSync.stamp(c); }
 
     /** Ask the server for the newest version (does not install). Runs on the network thread. */
@@ -68,7 +82,8 @@ public final class Updater {
                     + "&device=" + android.net.Uri.encode(id == null ? "" : id)
                     + "&name=" + android.net.Uri.encode(p.s("deviceName").trim().isEmpty() ? "MotionFrame" : p.s("deviceName").trim())
                     + "&version=" + currentCode(c)
-                    + "&versionName=" + android.net.Uri.encode(currentName(c));
+                    + "&versionName=" + android.net.Uri.encode(currentName(c))
+                    + health(c);
             JSONObject o = new JSONObject(Net.getString(base + q));
             latestCode = o.getInt("versionCode");
             latestName = o.optString("versionName", String.valueOf(latestCode));

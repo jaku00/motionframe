@@ -15,6 +15,8 @@ import java.util.Locale;
  */
 public final class CrashLog {
     private static volatile boolean installed;
+    /** When this process started (elapsedRealtime), for the app uptime in apkdock's device list. */
+    public static final long STARTED = android.os.SystemClock.elapsedRealtime();
 
     public static void install(Context c) {
         if (installed) return;
